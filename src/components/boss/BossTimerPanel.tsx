@@ -3,10 +3,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Boss, BossRoomState, SessionUser } from "@/lib/types";
 import {
+  beijingHmFromIso,
   formatBeijingDateTime,
-  formatCountdown,
 } from "@/lib/auction/client";
-import { TimerIcon } from "@/components/Icons";
 import { BossDropsLightbox } from "@/components/boss/BossDropsViewer";
 import {
   playLaiLaLaoDi,
@@ -18,6 +17,24 @@ const POLL_MS = 1500;
 const TICK_MS = 1000;
 const POPUP_MS = 2000;
 const URGENT_SECONDS = 60;
+
+function rateTag(spawnRate: number) {
+  if (spawnRate >= 100) return { label: "金", color: "#e3c56a" };
+  if (spawnRate >= 50) return { label: "紫", color: "#c4b5fd" };
+  return { label: "粉", color: "#f0abfc" };
+}
+
+/** Reference tracker: 「12分钟」「1时 15分」. Seconds only in the last minute. */
+function formatTrackerRemain(remain: number | null, ready: boolean) {
+  if (remain == null) return "未设置";
+  if (ready) return "已出现";
+  const hours = Math.floor(remain / 3600);
+  const minutes = Math.floor((remain % 3600) / 60);
+  const seconds = remain % 60;
+  if (hours > 0) return `${hours}时 ${minutes}分`;
+  if (minutes > 0) return `${minutes}分钟`;
+  return `${seconds}秒`;
+}
 
 const SPARKS = [
   { sx: "-48px", sy: "-36px", left: "48%", top: "40%", delay: "0ms" },
@@ -107,11 +124,20 @@ function BossCard({
   const hasDrops = Boolean(boss.hasDropsImage || boss.dropsImage || boss.dropsNote);
   const isReady = remain === 0 && Boolean(boss.nextSpawnAt);
   const isUrgent = remain != null && remain > 0 && remain <= URGENT_SECONDS;
+  const tag = rateTag(boss.spawnRate);
+  const intervalSec = Math.max(1, boss.intervalHours * 3600);
+  const progress =
+    remain == null
+      ? 0
+      : isReady
+        ? 1
+        : Math.min(1, Math.max(0, 1 - remain / intervalSec));
 
   return (
     <article
-      className={`boss-card rounded-2xl p-4 ${isReady ? "is-ready" : ""} ${isUrgent ? "is-urgent" : ""}`}
-      style={{ ["--boss-fx" as string]: boss.color }}
+      className={`boss-card boss-tile flex h-full min-w-0 flex-col ${isReady ? "is-ready" : ""} ${isUrgent ? "is-urgent" : ""}`}
+      style={{ ["--boss-fx" as string]: tag.color }}
+      title={`最后击杀 ${formatBeijingDateTime(boss.lastKillAt)} · 下次刷新 ${formatBeijingDateTime(boss.nextSpawnAt)}`}
     >
       {burstKey > 0 && (
         <>
@@ -135,88 +161,70 @@ function BossCard({
         </>
       )}
 
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div>
-          <h3
-            className="text-3xl font-extrabold tracking-wide sm:text-4xl"
-            style={{ color: boss.color }}
-          >
-            {boss.name}
-          </h3>
-          <p className="mt-1 text-sm text-[var(--text-muted)]">
-            刷新概率 {boss.spawnRate}% · 间隔 {boss.intervalHours} 小时
-          </p>
-        </div>
-        <button
-          type="button"
-          className="rounded-lg bg-[#2b4d8f] px-3 py-1.5 text-xs font-medium text-white disabled:opacity-50"
-          disabled={!hasDrops}
-          title={hasDrops ? "查看掉落说明" : "暂无掉落说明"}
-          onClick={() => onOpenDrops(boss)}
-        >
-          查询掉落物
-        </button>
+      <div className="flex min-w-0 items-center justify-between gap-1">
+        <h3 className="truncate text-[12px] font-semibold text-[#f6edd4]">
+          {boss.name}
+        </h3>
+        <span className="boss-rarity shrink-0" style={{ color: tag.color }}>
+          {tag.label}
+        </span>
       </div>
 
-      <div className="mt-3 space-y-1 text-xs text-[var(--text-muted)]">
-        <p>最后击杀 {formatBeijingDateTime(boss.lastKillAt)}</p>
-        <p>下次刷新 {formatBeijingDateTime(boss.nextSpawnAt)}</p>
+      <p className="boss-countdown mt-1.5 text-center font-semibold leading-none tracking-wide">
+        {formatTrackerRemain(remain, isReady)}
+      </p>
+
+      <div className="boss-track mt-2" aria-hidden>
+        <span style={{ width: `${Math.round(progress * 100)}%` }} />
       </div>
 
-      <div className="mt-4 text-center">
-        <p
-          className={`boss-countdown text-4xl font-semibold tracking-wide tabular-nums ${isReady ? "text-[var(--accent-gold)]" : ""}`}
-        >
-          {isReady ? "已刷新" : formatCountdown(remain)}
-        </p>
-        <p className="mt-1 text-xs text-[var(--text-muted)]">
-          {!boss.nextSpawnAt
-            ? "尚未设置刷新时间"
-            : isReady
-              ? "来啦老弟 · 可出发"
-              : isUrgent
-                ? "即将刷新！"
-                : "距离刷新"}
-        </p>
-      </div>
+      <p className="mt-1.5 flex items-center justify-between gap-1 text-[10px] leading-none text-[#8d8372]">
+        <span className="truncate">
+          {boss.spawnRate}% · {boss.intervalHours}小时
+        </span>
+        <span className="shrink-0 tabular-nums">
+          {boss.nextSpawnAt ? beijingHmFromIso(boss.nextSpawnAt) : "—"}
+        </span>
+      </p>
 
       {round && round.status === "open" && (
-        <div className="mt-3 rounded-xl border border-[rgba(123,108,255,0.35)] bg-[#151a2c] px-3 py-2 text-sm">
-          <p>
-            投票中：
-            <span className="font-medium text-[var(--accent-violet)]">
-              {round.voteType === "killed" ? "已击杀" : "未刷新"}
-            </span>
-            {" · "}
-            {round.voteCount}/{voteNeed} · 剩余{" "}
-            <span className="tabular-nums">{roundRemain ?? 0}s</span>
-          </p>
-          <p className="mt-1 text-xs text-[var(--text-muted)]">
-            {round.votes.map((v) => v.memberName).join("、") || "等待同意"}
-          </p>
-        </div>
+        <p className="mt-1 truncate text-[10px] text-[#c4b5fd]">
+          {round.voteType === "killed" ? "已击杀" : "未刷新"} {round.voteCount}/
+          {voteNeed} · {roundRemain ?? 0}s
+        </p>
       )}
 
-      {member && (
-        <div className="mt-3 grid grid-cols-2 gap-2">
-          <button
-            type="button"
-            className="rounded-xl bg-[#e23d4a] px-3 py-2.5 text-sm font-semibold disabled:opacity-50"
-            disabled={busy}
-            onClick={() => onVote(boss.id, "killed")}
-          >
-            已击杀
-          </button>
-          <button
-            type="button"
-            className="rounded-xl border border-[var(--border-soft)] bg-[#1c2230] px-3 py-2.5 text-sm font-semibold disabled:opacity-50"
-            disabled={busy}
-            onClick={() => onVote(boss.id, "not_spawned")}
-          >
-            未刷新
-          </button>
-        </div>
-      )}
+      <div className="boss-acts">
+        <button
+          type="button"
+          className="boss-act"
+          disabled={!hasDrops}
+          title={hasDrops ? "查询掉落物" : "暂无掉落说明"}
+          onClick={() => onOpenDrops(boss)}
+        >
+          掉落
+        </button>
+        {member && (
+          <>
+            <button
+              type="button"
+              className="boss-act boss-act-kill"
+              disabled={busy}
+              onClick={() => onVote(boss.id, "killed")}
+            >
+              已击杀
+            </button>
+            <button
+              type="button"
+              className="boss-act boss-act-miss"
+              disabled={busy}
+              onClick={() => onVote(boss.id, "not_spawned")}
+            >
+              未刷新
+            </button>
+          </>
+        )}
+      </div>
     </article>
   );
 }
@@ -462,33 +470,22 @@ export function BossTimerPanel({
 
   return (
     <div className="app-shell">
-      <div className={compact ? "app-frame" : "auction-frame"}>
+      <div className="boss-frame">
         <div className="grid-bg" />
 
-        <header className="relative z-10 mb-4 flex flex-wrap items-start justify-between gap-3">
+        <header className="relative z-10 mb-4 flex flex-wrap items-end justify-between gap-3 border-b border-[#3a3122] pb-3">
           <div>
-            <div className="flex items-center gap-2">
-              <span
-                className="feature-icon !h-9 !w-9"
-                style={{ background: "#243048" }}
-              >
-                <TimerIcon />
-              </span>
-              <h1 className="text-2xl font-bold">内部计时器</h1>
-            </div>
-            <div className="mt-2 flex flex-wrap gap-2 text-xs">
-              <span className="rounded-full bg-[#1c2230] px-2.5 py-1 text-[var(--text-muted)]">
-                在线 {room?.onlineCount ?? 0} 人
-              </span>
-              <span className="rounded-full bg-[#1f3d2d] px-2.5 py-1 text-emerald-300">
-                已连接 · {member?.name ?? "游客"}
-              </span>
-            </div>
+            <p className="text-[11px] tracking-[0.18em] text-[#8d8372]">
+              内部计时器 · 在线 {room?.onlineCount ?? 0} · {member?.name ?? "游客"}
+            </p>
+            <h1 className="mt-1 text-[22px] font-semibold tracking-wide text-[#f0d78c]">
+              BOSS 下一次出现时间
+            </h1>
           </div>
           <div className="relative z-20 flex flex-wrap gap-2">
             <button
               type="button"
-              className="btn-ghost text-sm"
+              className="boss-tool"
               onClick={() => {
                 unlockBossSpawnSound();
                 setSoundOn((v) => !v);
@@ -499,7 +496,7 @@ export function BossTimerPanel({
             </button>
             <button
               type="button"
-              className="btn-ghost text-sm"
+              className="boss-tool"
               onClick={() => {
                 resetBossSpawnSoundCache();
                 void playLaiLaLaoDi();
@@ -511,7 +508,7 @@ export function BossTimerPanel({
             {!compact && (
               <button
                 type="button"
-                className="btn-ghost text-sm"
+                className="boss-tool"
                 onClick={() => {
                   window.location.assign("/boss/float");
                 }}
@@ -521,7 +518,7 @@ export function BossTimerPanel({
             )}
             <button
               type="button"
-              className="btn-ghost text-sm"
+              className="boss-tool"
               onClick={goHome}
             >
               返回导航
@@ -529,9 +526,9 @@ export function BossTimerPanel({
           </div>
         </header>
 
-        <p className="relative z-10 mb-3 text-xs text-[var(--text-muted)]">
-          倒计时归零播放「来啦老弟」；投票需 {voteNeed} 人在{" "}
-          {room?.voteWindowSeconds ?? 10} 秒内同意。掉落图点击后按需加载。
+        <p className="relative z-10 mb-3 text-[11px] text-[#8d8372]">
+          按倒计时从近到远排列。归零播放「来啦老弟」；投票需 {voteNeed} 人在{" "}
+          {room?.voteWindowSeconds ?? 10} 秒内同意。
         </p>
 
         {error && (
@@ -540,9 +537,9 @@ export function BossTimerPanel({
           </p>
         )}
 
-        <section className="relative z-10 space-y-3 pb-28">
+        <section className="boss-grid relative z-10 pb-28">
           {!room && (
-            <div className="rounded-2xl border border-[var(--border-soft)] bg-[rgba(18,22,34,0.95)] px-4 py-10 text-center text-sm text-[var(--text-muted)]">
+            <div className="boss-grid-span rounded-2xl border border-[var(--border-soft)] bg-[rgba(18,22,34,0.95)] px-4 py-10 text-center text-sm text-[var(--text-muted)]">
               加载中…
             </div>
           )}
@@ -562,13 +559,13 @@ export function BossTimerPanel({
               />
             ))}
           {room && bosses.length === 0 && (
-            <div className="rounded-2xl border border-[var(--border-soft)] bg-[rgba(18,22,34,0.95)] px-4 py-10 text-center text-sm text-[var(--text-muted)]">
+            <div className="boss-grid-span rounded-2xl border border-[var(--border-soft)] bg-[rgba(18,22,34,0.95)] px-4 py-10 text-center text-sm text-[var(--text-muted)]">
               暂无 BOSS，请管理员在后台添加
             </div>
           )}
 
           {systemLogs.length > 0 && (
-            <div className="rounded-2xl border border-[var(--border-soft)] bg-[rgba(18,22,34,0.95)] px-4 py-3">
+            <div className="boss-grid-span rounded-2xl border border-[var(--border-soft)] bg-[rgba(18,22,34,0.95)] px-4 py-3">
               <p className="mb-2 text-xs text-[var(--text-muted)]">投票日志</p>
               <ul className="space-y-1 text-xs text-[var(--text-muted)]">
                 {systemLogs.map((msg) => (
