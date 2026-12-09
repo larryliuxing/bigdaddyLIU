@@ -2,10 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Boss, BossRoomState, SessionUser } from "@/lib/types";
-import {
-  beijingHmFromIso,
-  formatBeijingDateTime,
-} from "@/lib/auction/client";
+import { formatBeijingDateTime } from "@/lib/auction/client";
 import { BossDropsLightbox } from "@/components/boss/BossDropsViewer";
 import {
   playLaiLaLaoDi,
@@ -42,6 +39,39 @@ function formatTrackerRemain(remain: number | null, ready: boolean) {
   return `${seconds}秒`;
 }
 
+function formatNextStamp(iso: string | null) {
+  if (!iso) return { date: "", time: "未设置" };
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return { date: "", time: "未设置" };
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Shanghai",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).formatToParts(d);
+  const pick = (type: Intl.DateTimeFormatPartTypes) =>
+    parts.find((part) => part.type === type)?.value ?? "";
+  return {
+    date: `${pick("month")}/${pick("day")}`,
+    time: `${pick("hour")}:${pick("minute")}`,
+  };
+}
+
+function clickerLine(boss: Boss) {
+  if (boss.activeRound) {
+    const names = boss.activeRound.votes.map((vote) => vote.memberName);
+    return { k: "在点", v: names.length ? names.join("、") : "等待" };
+  }
+  if (!boss.lastMark) return { k: "上次", v: "还没有" };
+  if (boss.lastMark.source === "admin") {
+    return { k: "上次", v: boss.lastMark.adminName || "管理员" };
+  }
+  const names = boss.lastMark.members.map((person) => person.memberName);
+  return { k: "上次", v: names.length ? names.join("、") : "还没有" };
+}
+
 function lastMarkTitle(boss: Boss) {
   if (!boss.lastMark) return "";
   if (boss.lastMark.source === "admin") {
@@ -60,7 +90,6 @@ function BossCard({
   soundOn,
   onSpawnReady,
   now,
-  voteNeed,
 }: {
   boss: Boss;
   member: Extract<SessionUser, { type: "member" }> | null;
@@ -125,13 +154,8 @@ function BossCard({
   const isReady = remain === 0 && Boolean(boss.nextSpawnAt);
   const isUrgent = remain != null && remain > 0 && remain <= URGENT_SECONDS;
   const tag = rateTag(boss.spawnRate);
-  const intervalSec = Math.max(1, boss.intervalHours * 3600);
-  const progress =
-    remain == null ? 0 : isReady ? 1 : Math.min(1, Math.max(0, 1 - remain / intervalSec));
-  const round = boss.activeRound;
-  const roundRemain = round
-    ? Math.max(0, Math.floor((new Date(round.expiresAt).getTime() - now) / 1000))
-    : null;
+  const nextStamp = formatNextStamp(boss.nextSpawnAt);
+  const clickers = clickerLine(boss);
 
   return (
     <article
@@ -167,26 +191,14 @@ function BossCard({
         </>
       )}
 
+      <span className="boss-fx" aria-hidden />
+
       <div className="flex min-w-0 items-center justify-between gap-1">
         <h3 className="truncate text-[12px] font-semibold text-[#f6edd4]">
           {boss.name}
         </h3>
         <span className="boss-rarity shrink-0" style={{ color: tag.color }}>
           {tag.label}
-        </span>
-      </div>
-
-      <p className="boss-countdown mt-1.5 text-center font-semibold leading-none tracking-wide">
-        {formatTrackerRemain(remain, isReady)}
-      </p>
-
-      <div className="boss-track mt-2" aria-hidden>
-        <span style={{ width: `${Math.round(progress * 100)}%` }} />
-      </div>
-
-      <p className="mt-1.5 flex items-center justify-between gap-1 text-[10px] leading-none text-[#8d8372]">
-        <span className="truncate">
-          {boss.spawnRate}% · {boss.intervalHours}小时
         </span>
         <button
           type="button"
@@ -197,17 +209,25 @@ function BossCard({
         >
           掉落
         </button>
-        <span className="shrink-0 tabular-nums">
-          {boss.nextSpawnAt ? beijingHmFromIso(boss.nextSpawnAt) : "—"}
-        </span>
+      </div>
+
+      <p className="boss-countdown mt-1 text-center font-semibold leading-none tracking-wide">
+        {formatTrackerRemain(remain, isReady)}
       </p>
 
-      {round && (
-        <p className="mt-1 truncate text-[10px] text-[#c4b5fd]" title={markTitle}>
-          {round.voteType === "killed" ? "已击杀" : "未刷新"} {round.voteCount}/
-          {voteNeed} · {roundRemain ?? 0}秒
-        </p>
-      )}
+      <p className="boss-fact">
+        <span className="boss-fact-k">下次</span>
+        <span className="boss-fact-v">
+          {nextStamp.date ? (
+            <span className="boss-fact-date">{nextStamp.date} </span>
+          ) : null}
+          {nextStamp.time}
+        </span>
+      </p>
+      <p className="boss-fact" title={markTitle || clickers.v}>
+        <span className="boss-fact-k">{clickers.k}</span>
+        <span className="boss-fact-v">{clickers.v}</span>
+      </p>
 
       {member && (
         <div className="boss-acts">

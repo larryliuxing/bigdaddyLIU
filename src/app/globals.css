@@ -143,115 +143,204 @@ select {
 }
 
 .boss-tile.boss-card {
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  border-radius: 16px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 14px;
   background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.07), transparent 32%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.08), transparent 28%),
     linear-gradient(180deg, #1a222c 0%, #0d131a 100%);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.2),
-    inset 0 -14px 18px rgba(0, 0, 0, 0.35),
-    0 10px 18px rgba(0, 0, 0, 0.32);
-  padding: 10px 8px 8px;
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    0 8px 14px rgba(0, 0, 0, 0.32);
+  padding: 7px 8px 6px;
   overflow: hidden;
 }
 
-.boss-tile.boss-card::before {
-  display: block;
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: 1;
-  pointer-events: none;
-  border-radius: inherit;
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.05);
-}
-
+.boss-tile.boss-card::before,
 .boss-tile.boss-card::after {
   display: block;
   content: "";
   position: absolute;
-  inset: -45%;
-  z-index: 0;
   pointer-events: none;
-  border: 0;
+  border-radius: inherit;
+}
+
+.boss-tile.boss-card::before {
+  inset: 0;
+  z-index: 3;
+  padding: 1px;
+  background: rgba(255, 255, 255, 0.14);
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  mask-composite: exclude;
+}
+
+.boss-tile.boss-card::after {
+  inset: -50%;
+  z-index: 0;
   border-radius: 0;
   background: linear-gradient(
     115deg,
-    transparent 38%,
-    rgba(255, 255, 255, 0.05) 48%,
-    transparent 58%
+    transparent 40%,
+    rgba(255, 255, 255, 0.08) 50%,
+    transparent 60%
   );
 }
 
+.boss-fx {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  border-radius: inherit;
+}
+
 .boss-tile.boss-tier-gold {
-  border-color: rgba(243, 208, 120, 0.9);
+  border-color: rgba(255, 214, 110, 0.95);
   background:
-    radial-gradient(120% 80% at 50% -20%, rgba(255, 220, 130, 0.62), transparent 52%),
-    radial-gradient(70% 55% at 100% 110%, rgba(196, 130, 32, 0.4), transparent 50%),
-    linear-gradient(165deg, #4a3814 0%, #241a0c 46%, #12100e 100%);
+    radial-gradient(90% 70% at 50% -10%, rgba(255, 226, 140, 0.75), transparent 46%),
+    radial-gradient(60% 50% at 100% 120%, rgba(255, 160, 40, 0.45), transparent 50%),
+    linear-gradient(160deg, #6a4a12 0%, #2a1c08 48%, #120e0a 100%);
   box-shadow:
-    inset 0 1px 0 rgba(255, 244, 210, 0.65),
-    inset 0 0 28px rgba(227, 197, 106, 0.22),
-    0 0 16px rgba(227, 197, 106, 0.38),
-    0 10px 18px rgba(0, 0, 0, 0.35);
-  animation: boss-gold-breathe 3.4s ease-in-out infinite;
+    inset 0 1px 0 rgba(255, 248, 220, 0.8),
+    inset 0 0 22px rgba(255, 200, 70, 0.35),
+    0 0 18px rgba(255, 196, 60, 0.55),
+    0 8px 16px rgba(0, 0, 0, 0.4);
+  animation: boss-gold-breathe 2.4s ease-in-out infinite;
+}
+
+.boss-tile.boss-tier-gold::before {
+  background: conic-gradient(
+    from 0deg,
+    transparent 0 58%,
+    #fff6d0 74%,
+    #e3a322 84%,
+    transparent 94%
+  );
+  animation: boss-spin 2.2s linear infinite;
 }
 
 .boss-tile.boss-tier-gold::after {
   background: linear-gradient(
-    115deg,
-    transparent 32%,
-    rgba(255, 244, 200, 0.08) 42%,
-    rgba(255, 236, 170, 0.72) 50%,
-    rgba(255, 244, 200, 0.08) 58%,
-    transparent 68%
+    105deg,
+    transparent 30%,
+    rgba(255, 248, 210, 0.15) 42%,
+    rgba(255, 255, 240, 0.95) 50%,
+    rgba(255, 210, 90, 0.2) 58%,
+    transparent 70%
   );
-  animation: boss-sheen 2.6s ease-in-out infinite;
+  animation: boss-sheen 1.8s ease-in-out infinite;
+}
+
+.boss-tier-gold .boss-fx {
+  background:
+    radial-gradient(circle at 18% 28%, #fff 0 1px, transparent 2px),
+    radial-gradient(circle at 78% 22%, #ffe08a 0 1.5px, transparent 3px),
+    radial-gradient(circle at 64% 72%, #fff6c8 0 1px, transparent 2px),
+    radial-gradient(circle at 32% 78%, #ffd35a 0 1.5px, transparent 3px);
+  animation: boss-glint 1.6s ease-in-out infinite;
+  mix-blend-mode: screen;
 }
 
 .boss-tile.boss-tier-pink {
-  border-color: rgba(244, 150, 196, 0.72);
+  border-color: rgba(255, 140, 196, 0.8);
   background:
-    radial-gradient(110% 75% at 15% -10%, rgba(255, 150, 200, 0.42), transparent 54%),
-    radial-gradient(80% 60% at 100% 120%, rgba(180, 60, 120, 0.28), transparent 52%),
-    linear-gradient(180deg, #3a1a2c 0%, #160f16 100%);
+    radial-gradient(90% 65% at 10% 0%, rgba(255, 150, 205, 0.55), transparent 50%),
+    radial-gradient(70% 55% at 100% 110%, rgba(210, 50, 130, 0.35), transparent 52%),
+    linear-gradient(180deg, #4a2034 0%, #1a1018 100%);
   box-shadow:
-    inset 0 1px 0 rgba(255, 220, 236, 0.4),
-    inset 0 0 18px rgba(244, 114, 182, 0.12),
-    0 0 12px rgba(244, 114, 182, 0.22),
-    0 10px 18px rgba(0, 0, 0, 0.32);
+    inset 0 1px 0 rgba(255, 220, 236, 0.5),
+    inset 0 0 16px rgba(255, 120, 180, 0.2),
+    0 0 14px rgba(255, 110, 180, 0.32),
+    0 8px 14px rgba(0, 0, 0, 0.34);
+}
+
+.boss-tile.boss-tier-pink::before {
+  background: conic-gradient(
+    from 0deg,
+    transparent 0 68%,
+    #ffd0ea 80%,
+    #e45aa0 90%,
+    transparent 98%
+  );
+  animation: boss-spin 4.2s linear infinite;
 }
 
 .boss-tile.boss-tier-pink::after {
   background: linear-gradient(
-    115deg,
-    transparent 40%,
-    rgba(255, 190, 220, 0.34) 50%,
-    transparent 60%
+    105deg,
+    transparent 38%,
+    rgba(255, 190, 220, 0.55) 50%,
+    transparent 62%
   );
-  animation: boss-sheen 4.6s ease-in-out infinite;
+  animation: boss-sheen 3.2s ease-in-out infinite;
+}
+
+.boss-tier-pink .boss-fx {
+  background:
+    radial-gradient(circle at 24% 30%, #ffd6ea 0 1px, transparent 2px),
+    radial-gradient(circle at 72% 68%, #ff9ec8 0 1px, transparent 2px);
+  opacity: 0.7;
+  animation: boss-glint 2.8s ease-in-out infinite;
+  mix-blend-mode: screen;
 }
 
 .boss-tile.boss-tier-purple {
-  border-color: rgba(176, 160, 230, 0.32);
+  border-color: rgba(186, 170, 235, 0.38);
   background:
-    radial-gradient(90% 48% at 50% 0%, rgba(176, 160, 230, 0.16), transparent 62%),
-    linear-gradient(180deg, #1a1724 0%, #101018 100%);
+    radial-gradient(80% 45% at 50% 0%, rgba(186, 170, 235, 0.2), transparent 64%),
+    linear-gradient(180deg, #1c1828 0%, #101018 100%);
   box-shadow:
-    inset 0 1px 0 rgba(230, 224, 255, 0.16),
+    inset 0 1px 0 rgba(230, 224, 255, 0.18),
+    0 0 8px rgba(160, 140, 220, 0.12),
     0 8px 14px rgba(0, 0, 0, 0.28);
 }
 
+.boss-tile.boss-tier-purple::before {
+  opacity: 0.45;
+  animation: boss-spin 9s linear infinite;
+  background: conic-gradient(
+    from 0deg,
+    transparent 0 78%,
+    rgba(210, 200, 255, 0.7) 88%,
+    transparent 96%
+  );
+}
+
 .boss-tile.boss-tier-purple::after {
-  opacity: 0.35;
-  animation: none;
-  background: linear-gradient(180deg, rgba(196, 181, 253, 0.14), transparent 42%);
+  opacity: 0.4;
+  animation: boss-sheen 7s ease-in-out infinite;
+  background: linear-gradient(
+    105deg,
+    transparent 42%,
+    rgba(210, 200, 255, 0.2) 50%,
+    transparent 58%
+  );
 }
 
 .boss-tile.boss-card.is-urgent,
 .boss-tile.boss-card.is-ready {
   border-color: #f0d78c;
+}
+
+@keyframes boss-spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+@keyframes boss-glint {
+  0%,
+  100% {
+    opacity: 0.35;
+  }
+  50% {
+    opacity: 1;
+  }
 }
 
 @keyframes boss-sheen {
@@ -319,6 +408,38 @@ select {
   cursor: default;
 }
 
+.boss-fact {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  min-width: 0;
+  margin-top: 3px;
+  color: #f7f1e4;
+  font-size: 13px;
+  font-weight: 650;
+  line-height: 1.2;
+}
+
+.boss-fact-k {
+  flex: none;
+  color: #d9c89a;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.boss-fact-v {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 979px) {
+  .boss-fact-date {
+    display: none;
+  }
+}
+
 .boss-tile .boss-countdown {
   animation: none;
   color: #f0d78c;
@@ -352,13 +473,13 @@ select {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 6px;
-  margin-top: auto;
-  padding-top: 8px;
+  margin-top: 4px;
+  padding-top: 0;
 }
 
 .boss-act {
-  min-height: 26px;
-  padding: 5px 2px;
+  min-height: 22px;
+  padding: 4px 2px;
   border-radius: 999px;
   border: 1px solid rgba(227, 197, 106, 0.45);
   background:
