@@ -28,6 +28,15 @@ function rateTag(spawnRate: number) {
   return { label: "粉", tier: "pink", color: "#f0abfc" };
 }
 
+/** 后台选了金色就显示金色。紫、粉仍按刷新概率，避免已有格子变色。 */
+function bossTag(color: string | null | undefined, spawnRate: number) {
+  const c = (color || "").toLowerCase();
+  if (c === "#e8a84a" || c === "#e3c56a" || c === "gold") {
+    return { label: "金", tier: "gold", color: "#e3c56a" };
+  }
+  return rateTag(spawnRate);
+}
+
 function formatTrackerRemain(remain: number | null, ready: boolean) {
   if (remain == null) return "未设置";
   if (ready) return "已出现";
@@ -153,7 +162,7 @@ function BossCard({
   const hasDrops = Boolean(boss.hasDropsImage || boss.dropsImage || boss.dropsNote);
   const isReady = remain === 0 && Boolean(boss.nextSpawnAt);
   const isUrgent = remain != null && remain > 0 && remain <= URGENT_SECONDS;
-  const tag = rateTag(boss.spawnRate);
+  const tag = bossTag(boss.color, boss.spawnRate);
   const nextStamp = formatNextStamp(boss.nextSpawnAt);
   const clickers = clickerLine(boss);
 

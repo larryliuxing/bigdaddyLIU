@@ -21,13 +21,15 @@ import {
 import { BossTimerOcrPanel } from "@/components/boss/BossTimerOcrPanel";
 
 const BOSS_COLORS = [
+  { id: "gold", label: "金色", value: "#e8a84a" },
   { id: "purple", label: "紫色", value: "#c084fc" },
   { id: "pink", label: "粉色", value: "#f472b6" },
 ] as const;
 
 function normalizeBossColor(color: string | null | undefined) {
   const c = (color || "").toLowerCase();
-  if (c === "#f472b6" || c === "pink") return "#f472b6";
+  if (c === "#e8a84a" || c === "#e3c56a" || c === "gold") return "#e8a84a";
+  if (c === "#f472b6" || c === "#f0abfc" || c === "pink") return "#f472b6";
   return "#c084fc";
 }
 
