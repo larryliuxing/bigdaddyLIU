@@ -26,6 +26,8 @@ import {
   DEFAULT_AUCTION_TAX_RATE,
   normalizeAuctionTaxRate,
 } from "./auction/tax";
+import { bossRosterColor, BOSS_ROSTER } from "./boss/roster";
+import { nextBeijingClockIso } from "./boss/timer";
 
 const dataDir = path.join(process.cwd(), "data");
 const dbPath = path.join(dataDir, "guild.db");
@@ -191,6 +193,7 @@ export function ensureDb(): Database.Database {
       color TEXT NOT NULL DEFAULT '#c084fc',
       spawn_rate INTEGER NOT NULL DEFAULT 50,
       interval_hours REAL NOT NULL DEFAULT 6,
+      spawn_clock TEXT,
       last_kill_at TEXT,
       next_spawn_at TEXT,
       drops_note TEXT,
@@ -303,24 +306,8 @@ function seedIfEmpty(database: Database.Database) {
   ensureColumn(database, "members", "exited_at", "TEXT");
 
   ensureColumn(database, "bosses", "drops_image", "TEXT");
-
-  const bossCount = database
-    .prepare("SELECT COUNT(*) as count FROM bosses")
-    .get() as { count: number };
-  if (bossCount.count === 0) {
-    const insertBoss = database.prepare(
-      `INSERT INTO bosses (name, color, spawn_rate, interval_hours, sort_order, drops_note)
-       VALUES (?, ?, ?, ?, ?, ?)`,
-    );
-    const defaults = [
-      ["魔图拉", "#c084fc", 50, 6, 0, "可查询掉落物"],
-      ["潘柴特", "#f472b6", 100, 12, 1, "可查询掉落物"],
-      ["坦佛斯特", "#fb7185", 50, 6, 2, "可查询掉落物"],
-    ] as const;
-    for (const row of defaults) {
-      insertBoss.run(...row);
-    }
-  }
+  ensureColumn(database, "bosses", "spawn_clock", "TEXT");
+  replaceBossRosterOnce(database);
 
   backfillSaleHistory(database);
   // Legacy: wipe leftover total-table temporary rows (feature removed).
@@ -340,6 +327,71 @@ function ensureColumn(
   }>;
   if (cols.some((c) => c.name === column)) return;
   database.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+}
+
+const BOSS_ROSTER_META_KEY = "boss_roster_v1";
+
+/** One-shot: drop every boss and insert the current guild roster. */
+function replaceBossRosterOnce(database: Database.Database) {
+  const done = database
+    .prepare(`SELECT value FROM app_meta WHERE key = ?`)
+    .get(BOSS_ROSTER_META_KEY) as { value: string } | undefined;
+  if (done) return;
+
+  const names = BOSS_ROSTER.map((boss) => boss.name);
+  if (new Set(names).size !== names.length) {
+    throw new Error("BOSS roster has duplicate names");
+  }
+
+  const insert = database.prepare(
+    `INSERT INTO bosses (
+       name, color, spawn_rate, interval_hours,
+       last_kill_at, next_spawn_at, drops_note, sort_order, spawn_clock
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  );
+
+  const run = database.transaction(() => {
+    database.pragma("foreign_keys = OFF");
+    database.exec(`
+      DELETE FROM boss_votes;
+      DELETE FROM boss_vote_rounds;
+      DELETE FROM bosses;
+    `);
+    database.pragma("foreign_keys = ON");
+
+    BOSS_ROSTER.forEach((boss, index) => {
+      let lastKillAt: string | null = null;
+      let nextSpawnAt: string | null = null;
+      if (boss.spawnClock) {
+        nextSpawnAt = nextBeijingClockIso(boss.spawnClock);
+        const intervalMs = boss.intervalHours * 60 * 60 * 1000;
+        lastKillAt = new Date(
+          new Date(nextSpawnAt).getTime() - intervalMs,
+        ).toISOString();
+      }
+      insert.run(
+        boss.name,
+        bossRosterColor(boss),
+        boss.spawnRate,
+        boss.intervalHours,
+        lastKillAt,
+        nextSpawnAt,
+        boss.dropsNote,
+        index,
+        boss.spawnClock ?? null,
+      );
+    });
+
+    database
+      .prepare(
+        `INSERT INTO app_meta (key, value) VALUES (?, ?)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+      )
+      .run(BOSS_ROSTER_META_KEY, new Date().toISOString());
+  });
+
+  run();
+  console.info(`[db] replaced boss roster (${BOSS_ROSTER.length})`);
 }
 
 /** One-shot: clear all members + auction data; keep admin + bosses. */
@@ -2759,10 +2811,15 @@ export function deleteBoss(id: number) {
 function applyPassedVote(bossId: number, voteType: "killed" | "not_spawned") {
   const boss = getBossById(bossId);
   if (!boss) return;
+  const clockRow = ensureDb()
+    .prepare(`SELECT spawn_clock FROM bosses WHERE id = ?`)
+    .get(bossId) as { spawn_clock: string | null } | undefined;
   const now = new Date();
-  const next = new Date(
-    now.getTime() + boss.intervalHours * 60 * 60 * 1000,
-  ).toISOString();
+  const next = clockRow?.spawn_clock
+    ? nextBeijingClockIso(clockRow.spawn_clock, now.getTime())
+    : new Date(
+        now.getTime() + boss.intervalHours * 60 * 60 * 1000,
+      ).toISOString();
 
   if (voteType === "killed") {
     updateBoss(bossId, {

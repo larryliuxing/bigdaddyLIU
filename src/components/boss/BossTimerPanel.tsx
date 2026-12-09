@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Boss, BossRoomState, SessionUser } from "@/lib/types";
 import {
+  beijingHmFromIso,
   formatBeijingDateTime,
   formatCountdown,
 } from "@/lib/auction/client";
@@ -110,8 +111,9 @@ function BossCard({
 
   return (
     <article
-      className={`boss-card rounded-2xl p-4 ${isReady ? "is-ready" : ""} ${isUrgent ? "is-urgent" : ""}`}
+      className={`boss-card flex h-full min-w-0 flex-col rounded-xl p-1.5 sm:p-2 ${isReady ? "is-ready" : ""} ${isUrgent ? "is-urgent" : ""}`}
       style={{ ["--boss-fx" as string]: boss.color }}
+      title={`最后击杀 ${formatBeijingDateTime(boss.lastKillAt)} · 下次刷新 ${formatBeijingDateTime(boss.nextSpawnAt)}`}
     >
       {burstKey > 0 && (
         <>
@@ -135,73 +137,60 @@ function BossCard({
         </>
       )}
 
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div>
-          <h3
-            className="text-3xl font-extrabold tracking-wide sm:text-4xl"
-            style={{ color: boss.color }}
-          >
-            {boss.name}
-          </h3>
-          <p className="mt-1 text-sm text-[var(--text-muted)]">
-            刷新概率 {boss.spawnRate}% · 间隔 {boss.intervalHours} 小时
-          </p>
-        </div>
-        <button
-          type="button"
-          className="rounded-lg bg-[#2b4d8f] px-3 py-1.5 text-xs font-medium text-white disabled:opacity-50"
-          disabled={!hasDrops}
-          title={hasDrops ? "查看掉落说明" : "暂无掉落说明"}
-          onClick={() => onOpenDrops(boss)}
-        >
-          查询掉落物
-        </button>
-      </div>
+      <h3
+        className="line-clamp-2 text-xs font-extrabold leading-tight sm:text-sm"
+        style={{ color: boss.color }}
+      >
+        {boss.name}
+      </h3>
+      <p className="mt-0.5 text-[10px] leading-tight text-[var(--text-muted)]">
+        {boss.spawnRate}% · {boss.intervalHours}小时
+      </p>
 
-      <div className="mt-3 space-y-1 text-xs text-[var(--text-muted)]">
-        <p>最后击杀 {formatBeijingDateTime(boss.lastKillAt)}</p>
-        <p>下次刷新 {formatBeijingDateTime(boss.nextSpawnAt)}</p>
-      </div>
-
-      <div className="mt-4 text-center">
+      <div className="mt-1.5 text-center">
         <p
-          className={`boss-countdown text-4xl font-semibold tracking-wide tabular-nums ${isReady ? "text-[var(--accent-gold)]" : ""}`}
+          className={`boss-countdown text-sm font-semibold leading-none tabular-nums sm:text-lg ${isReady ? "text-[var(--accent-gold)]" : ""}`}
         >
           {isReady ? "已刷新" : formatCountdown(remain)}
         </p>
-        <p className="mt-1 text-xs text-[var(--text-muted)]">
+        <p className="mt-0.5 truncate text-[10px] leading-tight text-[var(--text-muted)]">
           {!boss.nextSpawnAt
-            ? "尚未设置刷新时间"
+            ? "未设刷新"
             : isReady
-              ? "来啦老弟 · 可出发"
+              ? "可出发"
               : isUrgent
-                ? "即将刷新！"
-                : "距离刷新"}
+                ? "即将刷新"
+                : `下次 ${beijingHmFromIso(boss.nextSpawnAt)}`}
         </p>
       </div>
 
+      <button
+        type="button"
+        className="mt-1.5 w-full rounded-md bg-[#2b4d8f] px-1 py-1 text-[10px] font-medium text-white disabled:opacity-50"
+        disabled={!hasDrops}
+        title={hasDrops ? "查询掉落物" : "暂无掉落说明"}
+        onClick={() => onOpenDrops(boss)}
+      >
+        掉落
+      </button>
+
       {round && round.status === "open" && (
-        <div className="mt-3 rounded-xl border border-[rgba(123,108,255,0.35)] bg-[#151a2c] px-3 py-2 text-sm">
+        <div className="mt-1.5 rounded-md border border-[rgba(123,108,255,0.35)] bg-[#151a2c] px-1 py-1 text-[10px] leading-tight">
           <p>
-            投票中：
-            <span className="font-medium text-[var(--accent-violet)]">
-              {round.voteType === "killed" ? "已击杀" : "未刷新"}
-            </span>
-            {" · "}
-            {round.voteCount}/{voteNeed} · 剩余{" "}
-            <span className="tabular-nums">{roundRemain ?? 0}s</span>
+            {round.voteType === "killed" ? "已击杀" : "未刷新"}{" "}
+            {round.voteCount}/{voteNeed} · {roundRemain ?? 0}s
           </p>
-          <p className="mt-1 text-xs text-[var(--text-muted)]">
+          <p className="mt-0.5 truncate text-[var(--text-muted)]">
             {round.votes.map((v) => v.memberName).join("、") || "等待同意"}
           </p>
         </div>
       )}
 
       {member && (
-        <div className="mt-3 grid grid-cols-2 gap-2">
+        <div className="mt-1.5 grid grid-cols-2 gap-1">
           <button
             type="button"
-            className="rounded-xl bg-[#e23d4a] px-3 py-2.5 text-sm font-semibold disabled:opacity-50"
+            className="rounded-md bg-[#e23d4a] px-0.5 py-1 text-[10px] font-semibold leading-none disabled:opacity-50"
             disabled={busy}
             onClick={() => onVote(boss.id, "killed")}
           >
@@ -209,7 +198,7 @@ function BossCard({
           </button>
           <button
             type="button"
-            className="rounded-xl border border-[var(--border-soft)] bg-[#1c2230] px-3 py-2.5 text-sm font-semibold disabled:opacity-50"
+            className="rounded-md border border-[var(--border-soft)] bg-[#1c2230] px-0.5 py-1 text-[10px] font-semibold leading-none disabled:opacity-50"
             disabled={busy}
             onClick={() => onVote(boss.id, "not_spawned")}
           >
@@ -530,8 +519,8 @@ export function BossTimerPanel({
         </header>
 
         <p className="relative z-10 mb-3 text-xs text-[var(--text-muted)]">
-          倒计时归零播放「来啦老弟」；投票需 {voteNeed} 人在{" "}
-          {room?.voteWindowSeconds ?? 10} 秒内同意。掉落图点击后按需加载。
+          一行四个，按倒计时从近到远排。归零播放「来啦老弟」；投票需 {voteNeed}{" "}
+          人在 {room?.voteWindowSeconds ?? 10} 秒内同意。
         </p>
 
         {error && (
@@ -540,9 +529,9 @@ export function BossTimerPanel({
           </p>
         )}
 
-        <section className="relative z-10 space-y-3 pb-28">
+        <section className="relative z-10 grid grid-cols-4 gap-1.5 pb-28 sm:gap-2">
           {!room && (
-            <div className="rounded-2xl border border-[var(--border-soft)] bg-[rgba(18,22,34,0.95)] px-4 py-10 text-center text-sm text-[var(--text-muted)]">
+            <div className="col-span-4 rounded-2xl border border-[var(--border-soft)] bg-[rgba(18,22,34,0.95)] px-4 py-10 text-center text-sm text-[var(--text-muted)]">
               加载中…
             </div>
           )}
@@ -562,13 +551,13 @@ export function BossTimerPanel({
               />
             ))}
           {room && bosses.length === 0 && (
-            <div className="rounded-2xl border border-[var(--border-soft)] bg-[rgba(18,22,34,0.95)] px-4 py-10 text-center text-sm text-[var(--text-muted)]">
+            <div className="col-span-4 rounded-2xl border border-[var(--border-soft)] bg-[rgba(18,22,34,0.95)] px-4 py-10 text-center text-sm text-[var(--text-muted)]">
               暂无 BOSS，请管理员在后台添加
             </div>
           )}
 
           {systemLogs.length > 0 && (
-            <div className="rounded-2xl border border-[var(--border-soft)] bg-[rgba(18,22,34,0.95)] px-4 py-3">
+            <div className="col-span-4 rounded-2xl border border-[var(--border-soft)] bg-[rgba(18,22,34,0.95)] px-4 py-3">
               <p className="mb-2 text-xs text-[var(--text-muted)]">投票日志</p>
               <ul className="space-y-1 text-xs text-[var(--text-muted)]">
                 {systemLogs.map((msg) => (

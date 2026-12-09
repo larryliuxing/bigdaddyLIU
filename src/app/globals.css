@@ -748,9 +748,9 @@ select {
   top: 42%;
   z-index: 4;
   pointer-events: none;
-  padding: 0.45rem 1rem;
+  padding: 0.2rem 0.45rem;
   border-radius: 999px;
-  font-size: 0.95rem;
+  font-size: 0.72rem;
   font-weight: 800;
   letter-spacing: 0.08em;
   color: #fff;
