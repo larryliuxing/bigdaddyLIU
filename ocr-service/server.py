@@ -49,6 +49,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from PIL import Image, ImageEnhance, ImageOps
 
+# A 5× boss-name crop of a long list decodes to tens of megapixels.
+# Refuse that before it is allocated; the box otherwise swaps and
+# stays dead until a hard reboot.
+Image.MAX_IMAGE_PIXELS = 8_000_000
+
 HOST = os.environ.get("GUILD_OCR_HOST", "127.0.0.1")
 PORT = int(os.environ.get("GUILD_OCR_PORT", "8765"))
 MAX_IMAGE_BYTES = 6_000_000
@@ -181,6 +186,12 @@ def decode_image(raw: str) -> Image.Image:
     if not blob or len(blob) > MAX_IMAGE_BYTES:
         raise ValueError("image too large")
     img = Image.open(io.BytesIO(blob))
+    width, height = img.size
+    # Header check, before the pixels are allocated. Twice the cap is
+    # what Pillow turns into an exception; anything above the cap still
+    # has to be refused or a boss-list crop swaps the machine.
+    if width <= 0 or height <= 0 or width * height > Image.MAX_IMAGE_PIXELS:
+        raise ValueError("image too large")
     return img.convert("RGB")
 
 
@@ -357,12 +368,15 @@ def _stack_bands(bands: list[Image.Image]) -> Image.Image:
     return out
 
 
-def downscale_for_paddle(img: Image.Image) -> Image.Image:
+def downscale_for_paddle(
+    img: Image.Image,
+    max_edge: int = PADDLE_MAX_EDGE,
+) -> Image.Image:
     width, height = img.size
     longest = max(width, height)
-    if longest <= PADDLE_MAX_EDGE:
+    if longest <= max_edge:
         return img
-    scale = PADDLE_MAX_EDGE / longest
+    scale = max_edge / longest
     return img.resize(
         (max(1, int(width * scale)), max(1, int(height * scale))),
         Image.Resampling.BILINEAR,
@@ -478,6 +492,32 @@ def recognize_images(images: list[str]) -> dict[str, Any]:
     }
 
 
+def recognize_plain_images(images: list[str]) -> dict[str, Any]:
+    """Boss names and clock times are ordinary UI text.
+
+    The roster matcher resamples every row of a boxed list and has
+    pinned the machine until a hard reboot. One small paddle pass is
+    enough, and a second image is not started after the deadline.
+    """
+    rows: list[tuple[float, str, float]] = []
+    deadline = time.time() + 10.0
+    for raw in images[:2]:
+        if time.time() >= deadline:
+            break
+        img = downscale_for_paddle(decode_image(raw), max_edge=480)
+        extra, timed_out = run_one(img, timeout_sec=8.0)
+        rows.extend(extra)
+        if timed_out:
+            break
+    lines = merge_rows(rows)
+    return {
+        "ok": True,
+        "text": "\n".join(lines),
+        "lines": lines,
+        "engine": "paddleocr",
+    }
+
+
 def recognize_item_name_images(images: list[str]) -> dict[str, Any]:
     """Auction tooltip titles are already cropped. Skip ornate roster matching."""
     rows: list[tuple[float, str, float]] = []
@@ -569,6 +609,8 @@ class Handler(BaseHTTPRequestHandler):
             task = str(body.get("task") or "general")
             if task == "auction_item_name":
                 result = recognize_item_name_images(images)
+            elif task in {"boss_name", "boss_time"}:
+                result = recognize_plain_images(images)
             else:
                 result = recognize_images(images)
             result["ms"] = int((time.time() - started) * 1000)

@@ -25,6 +25,20 @@ function clamp01(n: number) {
   return Math.min(1, Math.max(0, n));
 }
 
+/**
+ * Upscale a tight name, but never emit a multi-megapixel crop.
+ * A 5× copy of a long boss list is what wedged the OCR process.
+ */
+function scaleToMaxEdge(
+  sw: number,
+  sh: number,
+  wanted: number,
+  maxEdge: number,
+) {
+  const longest = Math.max(sw, sh, 1);
+  return Math.min(wanted, maxEdge / longest);
+}
+
 function rectAround(
   xRatio: number,
   yRatio: number,
@@ -312,7 +326,14 @@ export async function buildBossRectCrops(
   };
   if (r.x + r.w > 1) r.w = 1 - r.x;
   if (r.y + r.h > 1) r.h = 1 - r.y;
-  const scale = kind === "name" ? 5 : 3.4;
+  const srcW = Math.max(1, img.width * r.w);
+  const srcH = Math.max(1, img.height * r.h);
+  const scale = scaleToMaxEdge(
+    srcW,
+    srcH,
+    kind === "name" ? 5 : 3.4,
+    kind === "name" ? 420 : 640,
+  );
   const raw = cropRatio(img, r, scale);
   const ink = cropRatio(img, r, scale);
   if (kind === "name") {
@@ -320,22 +341,16 @@ export async function buildBossRectCrops(
   } else {
     enhanceTimeText(ink);
   }
-  const preview = cropRatio(img, r, 2.2);
+  const preview = cropRatio(img, r, Math.min(2.2, scale));
   const nameInk = kind === "name" ? trimLeftPortrait(ink) : ink;
   const nameRaw = kind === "name" ? trimLeftPortrait(raw) : raw;
   const crops =
     kind === "name"
       ? [
-          toDataUrl(padCanvas(nameRaw, 16)),
-          toDataUrl(padCanvas(nameInk, 16)),
-          toDataUrl(
-            padCanvas(
-              enhanceBossNameText(cropRatio(img, r, 3.6)),
-              16,
-            ),
-          ),
+          toDataUrl(padCanvas(nameInk, 12)),
+          toDataUrl(padCanvas(nameRaw, 12)),
         ]
-      : [toDataUrl(padCanvas(raw, 12)), toDataUrl(padCanvas(ink, 12))];
+      : [toDataUrl(padCanvas(ink, 12)), toDataUrl(padCanvas(raw, 12))];
   return {
     preview: toDataUrl(padCanvas(preview, 6)),
     crops,
@@ -353,21 +368,35 @@ export async function buildBossNameClickCrops(
     const probe = rectAround(xRatio, yRatio, size.w, size.h, size.xBias);
     const bounds = findWhiteNameBounds(img, probe);
     if (bounds && bounds.w > 8 && bounds.h > 6) {
-      const raw = cropAbsolute(img, bounds.x, bounds.y, bounds.w, bounds.h, 4);
+      const tight = scaleToMaxEdge(bounds.w, bounds.h, 4, 420);
+      const raw = cropAbsolute(
+        img,
+        bounds.x,
+        bounds.y,
+        bounds.w,
+        bounds.h,
+        tight,
+      );
       const light = cropAbsolute(
         img,
         bounds.x,
         bounds.y,
         bounds.w,
         bounds.h,
-        4,
+        tight,
       );
       enhanceBossNameText(light);
       urls.push(toDataUrl(padCanvas(raw, 14)));
       urls.push(toDataUrl(padCanvas(light, 14)));
     }
-    const fallbackRaw = cropRatio(img, probe, 3.4);
-    const fallbackLight = cropRatio(img, probe, 3.4);
+    const fallbackScale = scaleToMaxEdge(
+      img.width * probe.w,
+      img.height * probe.h,
+      3.4,
+      420,
+    );
+    const fallbackRaw = cropRatio(img, probe, fallbackScale);
+    const fallbackLight = cropRatio(img, probe, fallbackScale);
     enhanceBossNameText(fallbackLight);
     urls.push(toDataUrl(padCanvas(fallbackRaw, 12)));
     urls.push(toDataUrl(padCanvas(fallbackLight, 12)));
@@ -391,8 +420,14 @@ export async function buildBossTimeClickCrops(
       size.xBias,
       size.yBias,
     );
-    const raw = cropRatio(img, probe, 3.2);
-    const ink = cropRatio(img, probe, 3.2);
+    const timeScale = scaleToMaxEdge(
+      img.width * probe.w,
+      img.height * probe.h,
+      3.2,
+      640,
+    );
+    const raw = cropRatio(img, probe, timeScale);
+    const ink = cropRatio(img, probe, timeScale);
     enhanceTimeText(ink);
     urls.push(toDataUrl(padCanvas(raw, 10)));
     urls.push(toDataUrl(padCanvas(ink, 10)));
