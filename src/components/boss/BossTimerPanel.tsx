@@ -26,9 +26,9 @@ const SPARKS = [
 ];
 
 function rateTag(spawnRate: number) {
-  if (spawnRate >= 100) return { label: "金", color: "#e3c56a" };
-  if (spawnRate >= 50) return { label: "紫", color: "#c4b5fd" };
-  return { label: "粉", color: "#f0abfc" };
+  if (spawnRate >= 100) return { label: "金", tier: "gold", color: "#e3c56a" };
+  if (spawnRate >= 50) return { label: "紫", tier: "purple", color: "#c4b5fd" };
+  return { label: "粉", tier: "pink", color: "#f0abfc" };
 }
 
 function formatTrackerRemain(remain: number | null, ready: boolean) {
@@ -135,7 +135,7 @@ function BossCard({
 
   return (
     <article
-      className={`boss-card boss-tile flex h-full min-w-0 flex-col ${isReady ? "is-ready" : ""} ${isUrgent ? "is-urgent" : ""}`}
+      className={`boss-card boss-tile boss-tier-${tag.tier} flex h-full min-w-0 flex-col ${isReady ? "is-ready" : ""} ${isUrgent ? "is-urgent" : ""}`}
       style={{ ["--boss-fx" as string]: tag.color }}
       title={[
         `最后击杀 ${formatBeijingDateTime(boss.lastKillAt)}`,
@@ -188,6 +188,15 @@ function BossCard({
         <span className="truncate">
           {boss.spawnRate}% · {boss.intervalHours}小时
         </span>
+        <button
+          type="button"
+          className="boss-drop shrink-0"
+          disabled={!hasDrops}
+          title={hasDrops ? "查看掉落说明" : "暂无掉落说明"}
+          onClick={() => onOpenDrops(boss)}
+        >
+          掉落
+        </button>
         <span className="shrink-0 tabular-nums">
           {boss.nextSpawnAt ? beijingHmFromIso(boss.nextSpawnAt) : "—"}
         </span>
@@ -200,37 +209,26 @@ function BossCard({
         </p>
       )}
 
-      <div className="boss-acts">
-        <button
-          type="button"
-          className="boss-act"
-          disabled={!hasDrops}
-          title={hasDrops ? "查看掉落说明" : "暂无掉落说明"}
-          onClick={() => onOpenDrops(boss)}
-        >
-          掉落
-        </button>
-        {member && (
-          <>
-            <button
-              type="button"
-              className="boss-act boss-act-kill"
-              disabled={busy}
-              onClick={() => onVote(boss.id, "killed")}
-            >
-              已击杀
-            </button>
-            <button
-              type="button"
-              className="boss-act boss-act-miss"
-              disabled={busy}
-              onClick={() => onVote(boss.id, "not_spawned")}
-            >
-              未刷新
-            </button>
-          </>
-        )}
-      </div>
+      {member && (
+        <div className="boss-acts">
+          <button
+            type="button"
+            className="boss-act boss-act-kill"
+            disabled={busy}
+            onClick={() => onVote(boss.id, "killed")}
+          >
+            已击杀
+          </button>
+          <button
+            type="button"
+            className="boss-act boss-act-miss"
+            disabled={busy}
+            onClick={() => onVote(boss.id, "not_spawned")}
+          >
+            未刷新
+          </button>
+        </div>
+      )}
     </article>
   );
 }
