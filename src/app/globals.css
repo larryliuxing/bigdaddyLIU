@@ -75,6 +75,24 @@ select {
   padding: 24px 20px 40px;
 }
 
+.boss-frame {
+  width: min(100%, 960px);
+  min-height: 100dvh;
+  position: relative;
+  padding: 24px 16px 40px;
+}
+
+.boss-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  align-items: stretch;
+}
+
+.boss-grid > .boss-grid-span {
+  grid-column: 1 / -1;
+}
+
 .grid-bg {
   position: absolute;
   inset: 0;

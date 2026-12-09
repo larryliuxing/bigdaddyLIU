@@ -190,7 +190,7 @@ function BossCard({
         <div className="mt-1.5 grid grid-cols-2 gap-1">
           <button
             type="button"
-            className="rounded-md bg-[#e23d4a] px-0.5 py-1 text-[10px] font-semibold leading-none disabled:opacity-50"
+            className="whitespace-nowrap rounded-md bg-[#e23d4a] px-0 py-1 text-[9px] font-semibold leading-none disabled:opacity-50 sm:text-[11px]"
             disabled={busy}
             onClick={() => onVote(boss.id, "killed")}
           >
@@ -198,7 +198,7 @@ function BossCard({
           </button>
           <button
             type="button"
-            className="rounded-md border border-[var(--border-soft)] bg-[#1c2230] px-0.5 py-1 text-[10px] font-semibold leading-none disabled:opacity-50"
+            className="whitespace-nowrap rounded-md border border-[var(--border-soft)] bg-[#1c2230] px-0 py-1 text-[9px] font-semibold leading-none disabled:opacity-50 sm:text-[11px]"
             disabled={busy}
             onClick={() => onVote(boss.id, "not_spawned")}
           >
@@ -451,7 +451,7 @@ export function BossTimerPanel({
 
   return (
     <div className="app-shell">
-      <div className={compact ? "app-frame" : "auction-frame"}>
+      <div className="boss-frame">
         <div className="grid-bg" />
 
         <header className="relative z-10 mb-4 flex flex-wrap items-start justify-between gap-3">
@@ -529,9 +529,9 @@ export function BossTimerPanel({
           </p>
         )}
 
-        <section className="relative z-10 grid grid-cols-4 gap-1.5 pb-28 sm:gap-2">
+        <section className="boss-grid relative z-10 pb-28">
           {!room && (
-            <div className="col-span-4 rounded-2xl border border-[var(--border-soft)] bg-[rgba(18,22,34,0.95)] px-4 py-10 text-center text-sm text-[var(--text-muted)]">
+            <div className="boss-grid-span rounded-2xl border border-[var(--border-soft)] bg-[rgba(18,22,34,0.95)] px-4 py-10 text-center text-sm text-[var(--text-muted)]">
               加载中…
             </div>
           )}
@@ -551,13 +551,13 @@ export function BossTimerPanel({
               />
             ))}
           {room && bosses.length === 0 && (
-            <div className="col-span-4 rounded-2xl border border-[var(--border-soft)] bg-[rgba(18,22,34,0.95)] px-4 py-10 text-center text-sm text-[var(--text-muted)]">
+            <div className="boss-grid-span rounded-2xl border border-[var(--border-soft)] bg-[rgba(18,22,34,0.95)] px-4 py-10 text-center text-sm text-[var(--text-muted)]">
               暂无 BOSS，请管理员在后台添加
             </div>
           )}
 
           {systemLogs.length > 0 && (
-            <div className="col-span-4 rounded-2xl border border-[var(--border-soft)] bg-[rgba(18,22,34,0.95)] px-4 py-3">
+            <div className="boss-grid-span rounded-2xl border border-[var(--border-soft)] bg-[rgba(18,22,34,0.95)] px-4 py-3">
               <p className="mb-2 text-xs text-[var(--text-muted)]">投票日志</p>
               <ul className="space-y-1 text-xs text-[var(--text-muted)]">
                 {systemLogs.map((msg) => (

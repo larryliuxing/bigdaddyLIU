@@ -26,7 +26,12 @@ import {
   DEFAULT_AUCTION_TAX_RATE,
   normalizeAuctionTaxRate,
 } from "./auction/tax";
-import { bossRosterColor, BOSS_ROSTER } from "./boss/roster";
+import {
+  bossRosterColor,
+  bossRosterSignature,
+  BOSS_ROSTER,
+  expectedBossRosterSignature,
+} from "./boss/roster";
 import { nextBeijingClockIso } from "./boss/timer";
 
 const dataDir = path.join(process.cwd(), "data");
@@ -329,14 +334,51 @@ function ensureColumn(
   database.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
 }
 
-const BOSS_ROSTER_META_KEY = "boss_roster_v1";
+const BOSS_ROSTER_META_KEY = "boss_roster_v2";
 
-/** One-shot: drop every boss and insert the current guild roster. */
+/**
+ * Drop every boss and insert the guild roster when the stored rows are not
+ * exactly this list. A previous flag is not enough: old names still present
+ * means the replace has to run again.
+ */
 function replaceBossRosterOnce(database: Database.Database) {
-  const done = database
+  const stored = database
+    .prepare(
+      `SELECT name, spawn_rate, interval_hours, spawn_clock
+       FROM bosses ORDER BY sort_order ASC, id ASC`,
+    )
+    .all() as Array<{
+    name: string;
+    spawn_rate: number;
+    interval_hours: number;
+    spawn_clock: string | null;
+  }>;
+  const current = bossRosterSignature(
+    stored.map((row) => ({
+      name: row.name,
+      spawnRate: row.spawn_rate,
+      intervalHours: row.interval_hours,
+      spawnClock: row.spawn_clock,
+    })),
+  );
+  const namesMatch =
+    stored.map((row) => row.name).join("\n") ===
+    BOSS_ROSTER.map((boss) => boss.name).join("\n");
+  const marked = database
     .prepare(`SELECT value FROM app_meta WHERE key = ?`)
     .get(BOSS_ROSTER_META_KEY) as { value: string } | undefined;
-  if (done) return;
+  // After a successful replace, keep kill times and later admin edits.
+  // Old names still in the table always get wiped, even if an older flag exists.
+  if (marked && namesMatch) return;
+  if (current === expectedBossRosterSignature()) {
+    database
+      .prepare(
+        `INSERT INTO app_meta (key, value) VALUES (?, ?)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+      )
+      .run(BOSS_ROSTER_META_KEY, new Date().toISOString());
+    return;
+  }
 
   const names = BOSS_ROSTER.map((boss) => boss.name);
   if (new Set(names).size !== names.length) {
