@@ -84,9 +84,27 @@ select {
 
 .boss-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(158px, 1fr));
-  gap: 10px;
+  width: 100%;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
   align-items: stretch;
+}
+
+.boss-grid > article {
+  min-width: 0;
+  max-width: 100%;
+}
+
+@media (min-width: 720px) {
+  .boss-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1200px) {
+  .boss-grid {
+    grid-template-columns: repeat(8, minmax(0, 1fr));
+  }
 }
 
 .boss-tile.boss-card {
@@ -112,6 +130,7 @@ select {
 .boss-tile .boss-countdown {
   animation: none;
   color: #f0d78c;
+  white-space: nowrap;
 }
 
 .boss-track {
