@@ -161,16 +161,16 @@ function BossCard({
         </>
       )}
 
-      <div className="flex min-w-0 items-baseline justify-between gap-1">
-        <h3 className="truncate text-[13px] font-medium text-[#f6edd4]">
+      <div className="flex min-w-0 items-center justify-between gap-1">
+        <h3 className="truncate text-[12px] font-semibold text-[#f6edd4]">
           {boss.name}
         </h3>
-        <span className="shrink-0 text-[11px]" style={{ color: tag.color }}>
-          ({tag.label})
+        <span className="boss-rarity shrink-0" style={{ color: tag.color }}>
+          {tag.label}
         </span>
       </div>
 
-      <p className="boss-countdown mt-1 text-center text-[22px] font-semibold leading-none tracking-wide text-[#f0d78c]">
+      <p className="boss-countdown mt-1.5 text-center font-semibold leading-none tracking-wide">
         {formatTrackerRemain(remain, isReady)}
       </p>
 
@@ -194,10 +194,10 @@ function BossCard({
         </p>
       )}
 
-      <div className="mt-1.5 flex items-center gap-2 text-[10px]">
+      <div className="boss-acts">
         <button
           type="button"
-          className="text-[#c9a86a] disabled:opacity-40"
+          className="boss-act"
           disabled={!hasDrops}
           title={hasDrops ? "查询掉落物" : "暂无掉落说明"}
           onClick={() => onOpenDrops(boss)}
@@ -208,7 +208,7 @@ function BossCard({
           <>
             <button
               type="button"
-              className="text-[#e7b3b3] disabled:opacity-40"
+              className="boss-act boss-act-kill"
               disabled={busy}
               onClick={() => onVote(boss.id, "killed")}
             >
@@ -216,7 +216,7 @@ function BossCard({
             </button>
             <button
               type="button"
-              className="text-[#9aa4b2] disabled:opacity-40"
+              className="boss-act boss-act-miss"
               disabled={busy}
               onClick={() => onVote(boss.id, "not_spawned")}
             >
@@ -485,7 +485,7 @@ export function BossTimerPanel({
           <div className="relative z-20 flex flex-wrap gap-2">
             <button
               type="button"
-              className="btn-ghost text-sm"
+              className="boss-tool"
               onClick={() => {
                 unlockBossSpawnSound();
                 setSoundOn((v) => !v);
@@ -496,7 +496,7 @@ export function BossTimerPanel({
             </button>
             <button
               type="button"
-              className="btn-ghost text-sm"
+              className="boss-tool"
               onClick={() => {
                 resetBossSpawnSoundCache();
                 void playLaiLaLaoDi();
@@ -508,7 +508,7 @@ export function BossTimerPanel({
             {!compact && (
               <button
                 type="button"
-                className="btn-ghost text-sm"
+                className="boss-tool"
                 onClick={() => {
                   window.location.assign("/boss/float");
                 }}
@@ -518,7 +518,7 @@ export function BossTimerPanel({
             )}
             <button
               type="button"
-              className="btn-ghost text-sm"
+              className="boss-tool"
               onClick={goHome}
             >
               返回导航
