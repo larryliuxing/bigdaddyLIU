@@ -5,7 +5,9 @@ import {
   buildNameClickCrops,
   buildPowerClickCrops,
   buildPowerClickPreview,
+  cropRectDataUrl,
 } from "./preprocess";
+import type { RatioRect } from "./regions";
 import {
   extractClickedCombatPower,
   extractDetectedName,
@@ -47,6 +49,7 @@ function uniqueJoinName(chunks: string[]) {
   const cleaned = chunks
     .map((c) =>
       c
+        .normalize("NFKC")
         .replace(/\+\d+/g, " ")
         .replace(/[0-9]+/g, " ")
         .replace(/[、·•．.･]/g, "丶")
@@ -105,8 +108,62 @@ export async function recognizePowerAtClick(
 }
 
 /**
- * OCR the blue character name from a user click on the screenshot.
+ * Drag-box combat power. The member draws a tight rectangle around the
+ * top-left 战力 number; that rectangle is what Paddle reads.
  */
+export async function recognizePowerInRect(
+  image: File | Blob | string,
+  rect: RatioRect,
+): Promise<PowerOcrResult> {
+  const previewDataUrl = await cropRectDataUrl(image, rect, 2);
+  const result = await recognizeWithPaddle(
+    [previewDataUrl],
+    "leaderboard_power",
+  );
+  const text = uniqueJoin([result.text, ...result.lines]);
+  const combatPower = extractClickedCombatPower(text);
+  if (combatPower == null) {
+    return {
+      ok: false,
+      combatPower: null,
+      powerTop: null,
+      powerTopText: text,
+      text,
+      previewDataUrl,
+      error: "未识别到 4–6 位战力数字，请把框套在左上角战力数字上再框一次",
+    };
+  }
+  return {
+    ok: true,
+    combatPower,
+    powerTop: combatPower,
+    powerTopText: text,
+    text,
+    previewDataUrl,
+  };
+}
+
+/**
+ * Drag-box character name. Same crop style as the auction name box.
+ */
+export async function recognizeNameInRect(
+  image: File | Blob | string,
+  rect: RatioRect,
+): Promise<NameOcrResult> {
+  const previewDataUrl = await cropRectDataUrl(image, rect, 2);
+  const result = await recognizeWithPaddle(
+    [previewDataUrl],
+    "leaderboard_name",
+  );
+  const nameText =
+    uniqueJoinName([result.text, ...result.lines]) ||
+    uniqueJoin([result.text, ...result.lines]).trim();
+  return {
+    nameText,
+    previewDataUrl,
+  };
+}
+
 export async function recognizeNameAtClick(
   image: File | Blob | string,
   xRatio: number,

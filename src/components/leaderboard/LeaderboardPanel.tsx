@@ -9,22 +9,26 @@ import type {
 } from "@/lib/types";
 import { compressAuctionItemImage } from "@/lib/auction/itemImageClient";
 import { extractDetectedName } from "@/lib/leaderboard/parse";
+import type { RatioRect } from "@/lib/leaderboard/regions";
 import {
   formatThresholdPercentLabel,
   ratioToPercent,
 } from "@/lib/leaderboard/threshold";
 import {
   prewarmLeaderboardOcr,
-  recognizeNameAtClick,
-  recognizePowerAtClick,
+  recognizeNameInRect,
+  recognizePowerInRect,
 } from "@/lib/leaderboard/recognize";
 
 function formatPower(n: number) {
   return Math.round(n).toLocaleString("en-US");
 }
 
-function clickToImageRatio(e: React.MouseEvent<HTMLImageElement>) {
-  const img = e.currentTarget;
+function clientToImageRatio(
+  img: HTMLImageElement,
+  clientX: number,
+  clientY: number,
+) {
   const rect = img.getBoundingClientRect();
   const nw = img.naturalWidth || 1;
   const nh = img.naturalHeight || 1;
@@ -33,10 +37,37 @@ function clickToImageRatio(e: React.MouseEvent<HTMLImageElement>) {
   const dispH = nh * scale;
   const offsetX = (rect.width - dispW) / 2;
   const offsetY = (rect.height - dispH) / 2;
-  const x = (e.clientX - rect.left - offsetX) / dispW;
-  const y = (e.clientY - rect.top - offsetY) / dispH;
+  const x = (clientX - rect.left - offsetX) / dispW;
+  const y = (clientY - rect.top - offsetY) / dispH;
   if (x < 0 || y < 0 || x > 1 || y > 1) return null;
   return { x, y };
+}
+
+function rectFromPoints(
+  a: { x: number; y: number },
+  b: { x: number; y: number },
+): RatioRect {
+  const x = Math.max(0, Math.min(a.x, b.x));
+  const y = Math.max(0, Math.min(a.y, b.y));
+  const x2 = Math.min(1, Math.max(a.x, b.x));
+  const y2 = Math.min(1, Math.max(a.y, b.y));
+  return { x, y, w: x2 - x, h: y2 - y };
+}
+
+function boxStyle(img: HTMLImageElement, rect: RatioRect) {
+  const nw = img.naturalWidth || 1;
+  const nh = img.naturalHeight || 1;
+  const scale = Math.min(img.clientWidth / nw, img.clientHeight / nh);
+  const dispW = nw * scale;
+  const dispH = nh * scale;
+  const ox = (img.clientWidth - dispW) / 2;
+  const oy = (img.clientHeight - dispH) / 2;
+  return {
+    left: ox + rect.x * dispW,
+    top: oy + rect.y * dispH,
+    width: Math.max(2, rect.w * dispW),
+    height: Math.max(2, rect.h * dispH),
+  };
 }
 
 function RankCircle({ rank }: { rank: number }) {
@@ -78,6 +109,7 @@ export function LeaderboardPanel({
   const router = useRouter();
   const pasteRef = useRef<HTMLDivElement>(null);
   const shotRef = useRef<HTMLImageElement>(null);
+  const dragStartRef = useRef<{ x: number; y: number } | null>(null);
   const [entries, setEntries] = useState<LeaderboardEntry[]>([]);
   const [stats, setStats] = useState<LeaderboardStats>({
     count: 0,
@@ -90,12 +122,9 @@ export function LeaderboardPanel({
   const [imageSource, setImageSource] = useState<File | string | null>(null);
   const [ocrNameText, setOcrNameText] = useState("");
   const [namePreview, setNamePreview] = useState<string | null>(null);
-  const [clickMark, setClickMark] = useState<{ x: number; y: number } | null>(
-    null,
-  );
-  const [powerMark, setPowerMark] = useState<{ x: number; y: number } | null>(
-    null,
-  );
+  const [powerRect, setPowerRect] = useState<RatioRect | null>(null);
+  const [nameRect, setNameRect] = useState<RatioRect | null>(null);
+  const [draftRect, setDraftRect] = useState<RatioRect | null>(null);
   const [clickStep, setClickStep] = useState<"power" | "name">("power");
   const [powerTop, setPowerTop] = useState<number | null>(null);
   const [combatPower, setCombatPower] = useState<number | null>(null);
@@ -142,7 +171,7 @@ export function LeaderboardPanel({
   function resetNameState() {
     setOcrNameText("");
     setNamePreview(null);
-    setClickMark(null);
+    setNameRect(null);
     setPreviewNameOk(null);
   }
 
@@ -153,7 +182,7 @@ export function LeaderboardPanel({
     setOcrPowerTopText("");
     setOcrText("");
     setPowerPreview(null);
-    setPowerMark(null);
+    setPowerRect(null);
     setClickStep("power");
   }
 
@@ -168,31 +197,57 @@ export function LeaderboardPanel({
       const dataUrl = String(reader.result || "");
       setImageData(dataUrl);
       setImageSource(file);
-      setStatus("请点击截图中的「战斗力」数字（4–6 位）");
+      setStatus("请框选左上角战力数字（剑标旁边，4–6 位）");
     };
     reader.readAsDataURL(file);
   }
 
-  async function onImageClick(e: React.MouseEvent<HTMLImageElement>) {
+  function onBoxPointerDown(e: React.PointerEvent<HTMLImageElement>) {
     if (!member || !imageSource || !imageData || recognizing) return;
-    const ratio = clickToImageRatio(e);
-    if (!ratio) {
-      setStatus("请点在截图画面内");
+    const start = clientToImageRatio(e.currentTarget, e.clientX, e.clientY);
+    if (!start) return;
+    dragStartRef.current = start;
+    setDraftRect({ x: start.x, y: start.y, w: 0, h: 0 });
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Pointer capture is optional; the drag still ends on pointerup.
+    }
+  }
+
+  function onBoxPointerMove(e: React.PointerEvent<HTMLImageElement>) {
+    const start = dragStartRef.current;
+    if (!start) return;
+    const end = clientToImageRatio(e.currentTarget, e.clientX, e.clientY);
+    if (!end) return;
+    setDraftRect(rectFromPoints(start, end));
+  }
+
+  async function onBoxPointerUp(e: React.PointerEvent<HTMLImageElement>) {
+    const start = dragStartRef.current;
+    dragStartRef.current = null;
+    if (!start || !member || !imageSource || !imageData) {
+      setDraftRect(null);
+      return;
+    }
+    const end =
+      clientToImageRatio(e.currentTarget, e.clientX, e.clientY) ?? start;
+    const box = rectFromPoints(start, end);
+    setDraftRect(null);
+    if (box.w < 0.012 || box.h < 0.008) {
+      setStatus("请按住拖出一个框，套住要识别的文字");
       return;
     }
 
+    const step = clickStep === "power" || !powersOk ? "power" : "name";
     setRecognizing(true);
     setError("");
 
     try {
-      if (clickStep === "power" || !powersOk) {
-        setPowerMark(ratio);
-        setStatus("正在识别你点击的战斗力数字…");
-        const powerOcr = await recognizePowerAtClick(
-          imageSource,
-          ratio.x,
-          ratio.y,
-        );
+      if (step === "power") {
+        setPowerRect(box);
+        setStatus("正在识别框选的战力数字…");
+        const powerOcr = await recognizePowerInRect(imageSource, box);
         setPowerPreview(powerOcr.previewDataUrl);
         setOcrPowerTopText(powerOcr.powerTopText);
         setOcrText(powerOcr.text);
@@ -203,7 +258,7 @@ export function LeaderboardPanel({
           setCombatPower(null);
           setStatus(
             powerOcr.error ||
-              "未识别到 4–6 位战力，请对准战斗力数字再点一次",
+              "未识别到 4–6 位战力，请把框套在左上角战力数字上再框一次",
           );
           return;
         }
@@ -214,19 +269,14 @@ export function LeaderboardPanel({
         setClickStep("name");
         resetNameState();
         setStatus(
-          `战力已识别：${powerOcr.combatPower}。请再点击蓝色角色名「${member.name}」`,
+          `战力已识别：${powerOcr.combatPower}。请再框选自己的名字「${member.name}」（前后装饰不用管，中文对上即可；英文不区分大小写）`,
         );
         return;
       }
 
-      setClickMark(ratio);
-      setStatus("正在识别你点击的蓝色名字…");
-      const nameOcr = await recognizeNameAtClick(
-        imageSource,
-        ratio.x,
-        ratio.y,
-        member.name,
-      );
+      setNameRect(box);
+      setStatus("正在识别框选的名字…");
+      const nameOcr = await recognizeNameInRect(imageSource, box);
       setOcrNameText(nameOcr.nameText);
       setNamePreview(nameOcr.previewDataUrl);
 
@@ -236,8 +286,8 @@ export function LeaderboardPanel({
       if (!nameHit.matched) {
         setStatus(
           nameHit.detectedName
-            ? `点击区域识别为「${nameHit.detectedName}」，与账号「${member.name}」不一致，请点准蓝色名字`
-            : `未识别到「${member.name}」，请对准蓝色角色名再点一次`,
+            ? `框选区域识别为「${nameHit.detectedName}」，与账号「${member.name}」不一致，请框住本人名字`
+            : `未识别到「${member.name}」，请对准角色名再框一次`,
         );
         return;
       }
@@ -249,7 +299,7 @@ export function LeaderboardPanel({
         );
       } else {
         setClickStep("power");
-        setStatus("名字已确认，但战力未识别，请先点击战斗力数字");
+        setStatus("名字已确认，但战力未识别，请先框选左上角战力数字");
       }
     } catch (err) {
       const message = err instanceof Error ? err.message : "";
@@ -262,12 +312,12 @@ export function LeaderboardPanel({
         setStatus(message);
       } else {
         setStatus(
-          clickStep === "power"
-            ? "战力识别失败，请再对准数字点击一次"
-            : "名字识别失败，请再对准蓝色字点击一次",
+          step === "power"
+            ? "战力识别失败，请再框一次左上角战力数字"
+            : "名字识别失败，请再框一次角色名",
         );
       }
-      if (clickStep === "power") setPowersOk(false);
+      if (step === "power") setPowersOk(false);
       else setPreviewNameOk(false);
     } finally {
       setRecognizing(false);
@@ -305,7 +355,7 @@ export function LeaderboardPanel({
       return;
     }
     if (!canSubmit) {
-      setError("请先点选战斗力数字，再点选蓝色角色名通过校验");
+      setError("请先框选左上角战力，再框选自己的名字通过校验");
       return;
     }
     setBusy(true);
@@ -470,7 +520,7 @@ export function LeaderboardPanel({
               我要上榜
             </button>
             <p className="lb-hint">
-              粘贴或上传本人战斗力截图 · 识别游戏 ID 须与当前身份一致
+              粘贴或上传本人战斗力截图 · 先框选左上角战力，再框选自己的名字
             </p>
           </>
         )}
@@ -489,10 +539,10 @@ export function LeaderboardPanel({
             <ol className="mt-2 list-decimal space-y-1 pl-5 text-xs leading-5 text-[var(--text-muted)]">
               <li>上传完整游戏界面截图</li>
               <li>
-                先点击「战斗力」数字位置识别战力（仅接受 4–6 位）
+                先框选左上角战力数字（剑标旁边，仅接受 4–6 位）
               </li>
               <li>
-                再点击蓝色角色名「{member.name}」完成校验后提交
+                再框选自己的名字「{member.name}」。名字前后的装饰不用管，中文对上即可；带英文时英文也要能对上，不区分大小写
               </li>
             </ol>
 
@@ -522,54 +572,32 @@ export function LeaderboardPanel({
                   <img
                     ref={shotRef}
                     src={imageData}
-                    alt="战力截图，先点战斗力数字再点蓝色名字"
-                    className={`max-h-64 max-w-full rounded-lg object-contain ${
+                    alt="战力截图，先框选左上角战力，再框选自己的名字"
+                    draggable={false}
+                    className={`block max-h-64 max-w-full touch-none rounded-lg object-contain ${
                       recognizing ? "opacity-70" : "cursor-crosshair"
                     }`}
-                    onClick={onImageClick}
+                    onPointerDown={onBoxPointerDown}
+                    onPointerMove={onBoxPointerMove}
+                    onPointerUp={onBoxPointerUp}
+                    onPointerCancel={onBoxPointerUp}
                   />
-                  {powerMark && shotRef.current && (
+                  {powerRect && shotRef.current && (
                     <span
-                      className="pointer-events-none absolute h-4 w-4 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-[#fbbf24] bg-[rgba(251,191,36,0.35)]"
-                      style={(() => {
-                        const img = shotRef.current!;
-                        const nw = img.naturalWidth || 1;
-                        const nh = img.naturalHeight || 1;
-                        const scale = Math.min(
-                          img.clientWidth / nw,
-                          img.clientHeight / nh,
-                        );
-                        const dispW = nw * scale;
-                        const dispH = nh * scale;
-                        const ox = (img.clientWidth - dispW) / 2;
-                        const oy = (img.clientHeight - dispH) / 2;
-                        return {
-                          left: ox + powerMark.x * dispW,
-                          top: oy + powerMark.y * dispH,
-                        };
-                      })()}
+                      className="pointer-events-none absolute border-2 border-[#fbbf24] bg-[rgba(251,191,36,0.18)]"
+                      style={boxStyle(shotRef.current, powerRect)}
                     />
                   )}
-                  {clickMark && shotRef.current && (
+                  {nameRect && shotRef.current && (
                     <span
-                      className="pointer-events-none absolute h-4 w-4 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-[#5eead4] bg-[rgba(94,234,212,0.35)]"
-                      style={(() => {
-                        const img = shotRef.current!;
-                        const nw = img.naturalWidth || 1;
-                        const nh = img.naturalHeight || 1;
-                        const scale = Math.min(
-                          img.clientWidth / nw,
-                          img.clientHeight / nh,
-                        );
-                        const dispW = nw * scale;
-                        const dispH = nh * scale;
-                        const ox = (img.clientWidth - dispW) / 2;
-                        const oy = (img.clientHeight - dispH) / 2;
-                        return {
-                          left: ox + clickMark.x * dispW,
-                          top: oy + clickMark.y * dispH,
-                        };
-                      })()}
+                      className="pointer-events-none absolute border-2 border-[#5eead4] bg-[rgba(94,234,212,0.18)]"
+                      style={boxStyle(shotRef.current, nameRect)}
+                    />
+                  )}
+                  {draftRect && shotRef.current && (
+                    <span
+                      className="pointer-events-none absolute border-2 border-white/80 bg-white/10"
+                      style={boxStyle(shotRef.current, draftRect)}
                     />
                   )}
                 </div>
@@ -625,7 +653,7 @@ export function LeaderboardPanel({
                   onClick={() => {
                     resetPowerState();
                     resetNameState();
-                    setStatus("请重新点击「战斗力」数字（4–6 位）");
+                    setStatus("请重新框选左上角战力数字（4–6 位）");
                   }}
                 >
                   重选战力
