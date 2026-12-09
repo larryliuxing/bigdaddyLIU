@@ -194,7 +194,7 @@ function BossCard({
       <span className="boss-fx" aria-hidden />
 
       <div className="flex min-w-0 items-center justify-between gap-1">
-        <h3 className="truncate text-[12px] font-semibold text-[#f6edd4]">
+        <h3 className="boss-name truncate font-semibold text-[#f6edd4]">
           {boss.name}
         </h3>
         <span className="boss-rarity shrink-0" style={{ color: tag.color }}>
@@ -572,7 +572,7 @@ export function BossTimerPanel({
           style={{
             display: "grid",
             width: "100%",
-            gap: 8,
+            gap: 10,
             gridTemplateColumns: "repeat(4, minmax(0, 1fr))",
           }}
         >
