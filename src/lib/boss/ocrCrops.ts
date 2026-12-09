@@ -331,10 +331,9 @@ export async function buildBossRectCrops(
   const scale = scaleToMaxEdge(
     srcW,
     srcH,
-    kind === "name" ? 5 : 3.4,
-    kind === "name" ? 420 : 640,
+    kind === "name" ? 4 : 3.4,
+    kind === "name" ? 360 : 640,
   );
-  const raw = cropRatio(img, r, scale);
   const ink = cropRatio(img, r, scale);
   if (kind === "name") {
     enhanceBossNameText(ink);
@@ -343,14 +342,9 @@ export async function buildBossRectCrops(
   }
   const preview = cropRatio(img, r, Math.min(2.2, scale));
   const nameInk = kind === "name" ? trimLeftPortrait(ink) : ink;
-  const nameRaw = kind === "name" ? trimLeftPortrait(raw) : raw;
-  const crops =
-    kind === "name"
-      ? [
-          toDataUrl(padCanvas(nameInk, 12)),
-          toDataUrl(padCanvas(nameRaw, 12)),
-        ]
-      : [toDataUrl(padCanvas(ink, 12)), toDataUrl(padCanvas(raw, 12))];
+  // One enhanced crop. A second raw pass doubled the wait, and the
+  // server only reads the first image anyway.
+  const crops = [toDataUrl(padCanvas(kind === "name" ? nameInk : ink, 12))];
   return {
     preview: toDataUrl(padCanvas(preview, 6)),
     crops,

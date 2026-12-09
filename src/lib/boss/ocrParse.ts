@@ -74,12 +74,9 @@ export function formatParsedBeijingTime(t: ParsedBeijingTime) {
 
 export function formatParsedBeijingTimes(times: ParsedBeijingTime[]) {
   if (!times.length) return "";
-  const { kill, appearance } = splitKillAndAppearance(times);
-  if (kill && appearance) {
-    return `击退 ${formatParsedBeijingTime(kill)}\n出没 ${formatParsedBeijingTime(appearance)}`;
-  }
-  if (kill) return formatParsedBeijingTime(kill);
-  return times.map(formatParsedBeijingTime).join("\n");
+  // The upper line is the kill time. The line under it is the next
+  // appearance already printed in game, and it is not used.
+  return formatParsedBeijingTime(times[0]);
 }
 
 const TIME_RE =

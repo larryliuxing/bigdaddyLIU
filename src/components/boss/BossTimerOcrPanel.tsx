@@ -6,7 +6,6 @@ import { formatBeijingDateTime } from "@/lib/auction/client";
 import {
   matchBossFromOcr,
   parseBossTimesFromOcr,
-  splitKillAndAppearance,
   buildOcrTimerDraft,
   formatParsedBeijingTimes,
 } from "@/lib/boss/ocrParse";
@@ -214,11 +213,11 @@ export function BossTimerOcrPanel({
     timeText: string,
   ): OcrTimerItem | null {
     const times = parseBossTimesFromOcr(timeText);
-    const { kill, appearance } = splitKillAndAppearance(times);
+    const kill = times[0];
     if (!kill) return null;
     const planned = buildOcrTimerDraft({
       killIso: kill.iso,
-      appearanceIso: appearance?.iso ?? null,
+      appearanceIso: null,
       intervalHours: boss.intervalHours,
     });
     if (!planned.ok) {
@@ -274,7 +273,7 @@ export function BossTimerOcrPanel({
         setNameQuery(hit.boss.name);
         setStep("time");
         setStatus(
-          `已匹配「${hit.boss.name}」。请再拖框框出该行的击退时间`,
+          `已匹配「${hit.boss.name}」。请再拖框框出上面一行击杀时间`,
         );
         if (ocrTime) refreshPending(hit.boss.id, result.text, ocrTime);
       } else {
@@ -283,12 +282,13 @@ export function BossTimerOcrPanel({
         setStep("time");
         setStatus(
           result.text
-            ? `识别为「${result.text.replace(/\s+/g, "")}」，未自动匹配。请搜索选择已有 BOSS，再拖出击退时间`
+            ? `识别为「${result.text.replace(/\s+/g, "")}」，未自动匹配。请搜索选择已有 BOSS，再拖出上面一行击杀时间`
             : "未识别到名字，可重新拉框、重新识别，或搜索选择已有 BOSS",
         );
       }
-    } catch {
-      setStatus("名字识别失败，可重新拉框或搜索选择已有 BOSS");
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "";
+      setStatus(message || "名字识别失败，可重新拉框或搜索选择已有 BOSS");
     } finally {
       setRecognizing(false);
     }
@@ -298,7 +298,7 @@ export function BossTimerOcrPanel({
     if (!imageSource) return;
     setRecognizing(true);
     setError("");
-    setStatus("正在识别击退时间…");
+    setStatus("正在识别击杀时间…");
     try {
       const result = await recognizeBossTimeAtRect(imageSource, rect);
       setOcrTime(result.text);
@@ -315,8 +315,9 @@ export function BossTimerOcrPanel({
         return;
       }
       refreshPending(matchedId, ocrName, result.text);
-    } catch {
-      setStatus("时间识别失败，可重新拉框或手动输入");
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "";
+      setStatus(message || "时间识别失败，可重新拉框或手动输入");
     } finally {
       setRecognizing(false);
     }
@@ -352,7 +353,7 @@ export function BossTimerOcrPanel({
       setStatus(
         step === "name"
           ? "请拖出一个框来圈住 BOSS 名字"
-          : "请拖出一个框来圈住击退时间",
+          : "请拖出一个框来圈住上面一行击杀时间",
       );
       return;
     }
@@ -376,7 +377,7 @@ export function BossTimerOcrPanel({
     setNameQuery(boss.name);
     setStep("time");
     if (!ocrTime) {
-      setStatus(`已选择「${boss.name}」。请拖框框出该行的击退时间`);
+      setStatus(`已选择「${boss.name}」。请拖框框出上面一行击杀时间`);
       return;
     }
     refreshPending(boss.id, ocrName || boss.name, ocrTime);
@@ -485,7 +486,7 @@ export function BossTimerOcrPanel({
         截图识别批量改时间
       </h2>
       <p className="mt-1 text-xs leading-relaxed text-[var(--text-muted)]">
-        上传战盟「首领」列表截图后，自己拖框圈住名字，再圈住击退时间。认错了可以重新识别，或搜索点选已有 BOSS。核对后再写入。
+        上传战盟「首领」列表截图后，自己拖框圈住名字，再圈住上面一行击杀时间。下面一行不用认，下次刷新按这个 BOSS 的间隔自动算。认错了可以重新识别，或搜索点选已有 BOSS。核对后再写入。
       </p>
 
       <div
@@ -542,7 +543,7 @@ export function BossTimerOcrPanel({
               className={`btn-ghost text-xs ${step === "time" ? "text-[var(--text-primary)]" : ""}`}
               onClick={() => {
                 setStep("time");
-                setStatus("请拖框圈住击退时间");
+                setStatus("请拖框圈住上面一行击杀时间");
               }}
             >
               拖选时间
@@ -733,9 +734,7 @@ export function BossTimerOcrPanel({
           <p className="mt-1 text-sm">
             {pending.bossName}
             <span className="ml-2 text-xs text-[var(--text-muted)]">
-              {pending.source === "appearance"
-                ? "出没时间来自截图"
-                : `由击杀时间 + ${selectedBoss?.intervalHours ?? ""} 小时推算`}
+              {`由击杀时间 + ${selectedBoss?.intervalHours ?? ""} 小时推算`}
             </span>
           </p>
           <p className="mt-1 text-xs text-[var(--text-muted)]">
