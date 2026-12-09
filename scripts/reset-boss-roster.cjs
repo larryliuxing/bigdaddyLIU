@@ -1,11 +1,17 @@
 /**
  * Delete every boss in data/guild.db and insert the guild roster.
- * Run from the project root (the directory that contains src/app):
- *   node scripts/reset-boss-roster.cjs
+ * Run from the project root, after dependencies are installed:
+ *   npm ci && node scripts/reset-boss-roster.cjs
  */
 const fs = require("fs");
 const path = require("path");
-const Database = require("better-sqlite3");
+let Database;
+try {
+  Database = require("better-sqlite3");
+} catch {
+  console.error("找不到 better-sqlite3。请先在项目目录执行 npm ci，再运行本脚本。");
+  process.exit(1);
+}
 
 const roster = require("../src/lib/boss/roster.json");
 
