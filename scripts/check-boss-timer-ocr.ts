@@ -34,7 +34,7 @@ assert.equal(
 );
 assert.equal(
   formatParsedBeijingTimes(parseBossTimesFromOcr(sample)),
-  "击退 2026年 08月 31日 10时 46分\n出没 2026年 08月 31日 14时 46分",
+  "2026年 08月 31日 10时 46分",
 );
 
 const compact = parseBossTimesFromOcr("2026年08月31日10时46分");
@@ -113,6 +113,30 @@ if (noAppear.ok) {
   assert.equal(
     noAppear.nextSpawnAt,
     new Date("2026-08-31T14:46:00+08:00").toISOString(),
+  );
+}
+
+const stacked = parseBossTimesFromOcr(
+  "2026年 12月 09日 23时 16分\n2026年 12月 10日 06时 16分",
+);
+assert.equal(stacked[0]?.hour, 23);
+assert.equal(stacked[1]?.hour, 6);
+assert.equal(
+  formatParsedBeijingTimes(stacked),
+  "2026年 12月 09日 23时 16分",
+);
+const fromTopLine = buildOcrTimerDraft({
+  killIso: stacked[0]!.iso,
+  appearanceIso: null,
+  intervalHours: 6,
+  nowMs: new Date("2026-12-09T23:30:00+08:00").getTime(),
+});
+assert.equal(fromTopLine.ok, true);
+if (fromTopLine.ok) {
+  assert.equal(fromTopLine.source, "interval");
+  assert.equal(
+    fromTopLine.nextSpawnAt,
+    new Date("2026-12-10T05:16:00+08:00").toISOString(),
   );
 }
 

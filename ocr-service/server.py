@@ -35,19 +35,24 @@ os.environ["FLAGS_eager_delete_tensor_gb"] = "0"
 import base64
 import io
 import json
+import multiprocessing as mp
 import re
 import sys
 import threading
 import time
-from concurrent.futures import ThreadPoolExecutor
-from concurrent.futures import TimeoutError as FuturesTimeout
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any
+from queue import Empty
+from typing import Any, Optional
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from PIL import Image, ImageEnhance, ImageOps
+
+# A 5× boss-name crop of a long list decodes to tens of megapixels.
+# Refuse that before it is allocated; the box otherwise swaps and
+# stays dead until a hard reboot.
+Image.MAX_IMAGE_PIXELS = 8_000_000
 
 HOST = os.environ.get("GUILD_OCR_HOST", "127.0.0.1")
 PORT = int(os.environ.get("GUILD_OCR_PORT", "8765"))
@@ -70,9 +75,14 @@ _ocr_api = ""
 _models_ready = False
 _models_error = ""
 _load_lock = threading.Lock()
-_paddle_lock = threading.Lock()
 _recognize_lock = threading.Lock()
-_paddle_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="paddle")
+_worker_guard = threading.Lock()
+_worker: Optional[mp.Process] = None
+_job_q: Any = None
+_res_q: Any = None
+_job_seq = 0
+_reload_lock = threading.Lock()
+_reload_running = False
 PADDLE_MAX_EDGE = 640
 BUSY_ERROR = "上一次识别还在进行，请稍后再试"
 
@@ -181,6 +191,12 @@ def decode_image(raw: str) -> Image.Image:
     if not blob or len(blob) > MAX_IMAGE_BYTES:
         raise ValueError("image too large")
     img = Image.open(io.BytesIO(blob))
+    width, height = img.size
+    # Header check, before the pixels are allocated. Twice the cap is
+    # what Pillow turns into an exception; anything above the cap still
+    # has to be refused or a boss-list crop swaps the machine.
+    if width <= 0 or height <= 0 or width * height > Image.MAX_IMAGE_PIXELS:
+        raise ValueError("image too large")
     return img.convert("RGB")
 
 
@@ -255,61 +271,172 @@ def collect_from_ocr(result: Any) -> list[tuple[float, str, float]]:
     return rows
 
 
+def _predict_rows(img: Image.Image) -> list[tuple[float, str, float]]:
+    import numpy as np
+
+    ocr = get_ocr()
+    arr = np.array(img)
+    if _ocr_api == "predict" and hasattr(ocr, "predict"):
+        rows = collect_from_predict(ocr.predict(arr))
+    elif hasattr(ocr, "ocr"):
+        try:
+            rows = collect_from_ocr(ocr.ocr(arr, cls=True))
+        except TypeError:
+            rows = collect_from_ocr(ocr.ocr(arr))
+    elif hasattr(ocr, "predict"):
+        rows = collect_from_predict(ocr.predict(arr))
+    else:
+        raise RuntimeError("unsupported PaddleOCR API")
+    try:
+        _limit_cpu_threads()
+    except Exception:
+        pass
+    return rows
+
+
+def _worker_main(job_q: Any, res_q: Any) -> None:
+    """Paddle lives in this process so a hung or failed scan can be killed."""
+    if os.environ.get("GUILD_OCR_WORKER_SLEEP") == "1":
+        job_q.get()
+        time.sleep(60)
+        return
+    while True:
+        job = job_q.get()
+        if job is None:
+            return
+        job_id, png = job
+        try:
+            img = Image.open(io.BytesIO(png)).convert("RGB")
+            res_q.put((job_id, _predict_rows(img), ""))
+        except Exception as exc:
+            res_q.put((job_id, [], str(exc)))
+
+
+def _stop_worker() -> None:
+    """Kill a paddle process that did not return. Leaving it alive pegs the box."""
+    global _worker, _job_q, _res_q
+    proc = _worker
+    _worker = None
+    _job_q = None
+    _res_q = None
+    if proc is None:
+        return
+    if proc.is_alive():
+        proc.terminate()
+        proc.join(2)
+    if proc.is_alive():
+        proc.kill()
+        proc.join(1)
+
+
+def _start_worker() -> None:
+    global _worker, _job_q, _res_q
+    ctx = mp.get_context("spawn")
+    _job_q = ctx.Queue()
+    _res_q = ctx.Queue()
+    _worker = ctx.Process(
+        target=_worker_main,
+        args=(_job_q, _res_q),
+        name="guild-ocr-paddle",
+        daemon=True,
+    )
+    _worker.start()
+
+
+def _schedule_reload() -> None:
+    """Reload paddle after the caller has dropped the worker lock.
+
+    Starting it while that lock is still held deadlocks the warmup,
+    which needs the same lock.
+    """
+    global _reload_running
+    with _reload_lock:
+        if _reload_running:
+            return
+        _reload_running = True
+
+    def _run() -> None:
+        global _reload_running
+        try:
+            _load_models(force=True)
+        finally:
+            with _reload_lock:
+                _reload_running = False
+
+    threading.Thread(target=_run, name="ocr-reload", daemon=True).start()
+
+
+def _image_png(img: Image.Image) -> bytes:
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    return buf.getvalue()
+
+
 def run_one(
     img: Image.Image,
     timeout_sec: float = PADDLE_TIMEOUT_SEC,
+    allow_reload: bool = True,
 ) -> tuple[list[tuple[float, str, float]], bool]:
-    import numpy as np
+    """Run one paddle pass. On timeout or crash, kill the worker.
 
-    def _call() -> list[tuple[float, str, float]]:
-        try:
-            ocr = get_ocr()
-            arr = np.array(img)
-            if _ocr_api == "predict" and hasattr(ocr, "predict"):
-                rows = collect_from_predict(ocr.predict(arr))
-            elif hasattr(ocr, "ocr"):
-                try:
-                    rows = collect_from_ocr(ocr.ocr(arr, cls=True))
-                except TypeError:
-                    rows = collect_from_ocr(ocr.ocr(arr))
-            elif hasattr(ocr, "predict"):
-                rows = collect_from_predict(ocr.predict(arr))
-            else:
-                raise RuntimeError("unsupported PaddleOCR API")
-            return rows
-        finally:
-            # Re-park after predict. Some builds turn the wait policy back
-            # to spin when the op ends, and the next idle minute burns a core.
+    The old thread kept predicting after the HTTP call had already
+    failed, and that leftover run is what froze the machine. The
+    parent and the model are different processes, so the timeout can
+    still run and SIGKILL the scan.
+    """
+    global _models_ready, _job_seq
+    need_reload = False
+    with _worker_guard:
+        proc = _worker
+        job_q = _job_q
+        res_q = _res_q
+        if proc is None or not proc.is_alive() or job_q is None or res_q is None:
+            _models_ready = False
+            need_reload = allow_reload
+            outcome: tuple[list[tuple[float, str, float]], bool] = ([], True)
+        else:
+            _job_seq += 1
+            job_id = _job_seq
+            outcome = ([], True)
             try:
-                _limit_cpu_threads()
-            except Exception:
-                pass
-            _paddle_lock.release()
-
-    # Do not queue a second predict while one is still inside the runtime.
-    # The old reap released this lock after 120s even if predict was still
-    # running, so later scans stacked threads that never exited.
-    if not _paddle_lock.acquire(blocking=False):
-        print("[guild-ocr] skip paddle, still busy", flush=True)
-        return [], True
-
-    try:
-        future = _paddle_pool.submit(_call)
-    except Exception as exc:
-        print(f"[guild-ocr] paddle submit failed: {exc}", flush=True)
-        _paddle_lock.release()
-        return [], False
-
-    try:
-        result = future.result(timeout=timeout_sec)
-    except FuturesTimeout:
-        print("[guild-ocr] paddle timed out; slot stays held until it finishes", flush=True)
-        return [], True
-    except Exception as exc:
-        print(f"[guild-ocr] paddle failed: {exc}", flush=True)
-        return [], False
-
-    return result, False
+                job_q.put((job_id, _image_png(img)))
+            except Exception as exc:
+                print(f"[guild-ocr] paddle submit failed: {exc}", flush=True)
+                _stop_worker()
+                _models_ready = False
+                need_reload = allow_reload
+            else:
+                deadline = time.time() + timeout_sec
+                finished = False
+                while time.time() < deadline:
+                    if not proc.is_alive():
+                        print("[guild-ocr] paddle worker died", flush=True)
+                        _stop_worker()
+                        _models_ready = False
+                        need_reload = allow_reload
+                        finished = True
+                        break
+                    try:
+                        got_id, rows, err = res_q.get(timeout=0.2)
+                    except Empty:
+                        continue
+                    if got_id != job_id:
+                        continue
+                    if err:
+                        print(f"[guild-ocr] paddle failed: {err}", flush=True)
+                        outcome = ([], False)
+                    else:
+                        outcome = (rows, False)
+                    finished = True
+                    break
+                if not finished:
+                    print("[guild-ocr] paddle timed out; killing worker", flush=True)
+                    _stop_worker()
+                    _models_ready = False
+                    need_reload = allow_reload
+    if need_reload:
+        _schedule_reload()
+    return outcome
 
 
 def _looks_like_name(text: str) -> bool:
@@ -357,12 +484,15 @@ def _stack_bands(bands: list[Image.Image]) -> Image.Image:
     return out
 
 
-def downscale_for_paddle(img: Image.Image) -> Image.Image:
+def downscale_for_paddle(
+    img: Image.Image,
+    max_edge: int = PADDLE_MAX_EDGE,
+) -> Image.Image:
     width, height = img.size
     longest = max(width, height)
-    if longest <= PADDLE_MAX_EDGE:
+    if longest <= max_edge:
         return img
-    scale = PADDLE_MAX_EDGE / longest
+    scale = max_edge / longest
     return img.resize(
         (max(1, int(width * scale)), max(1, int(height * scale))),
         Image.Resampling.BILINEAR,
@@ -478,6 +608,41 @@ def recognize_images(images: list[str]) -> dict[str, Any]:
     }
 
 
+def recognize_plain_images(
+    images: list[str],
+    max_edge: int = 480,
+    timeout_sec: float = 8.0,
+) -> dict[str, Any]:
+    """Boss names and clock times are ordinary UI text.
+
+    One crop and one paddle pass. If that pass does not return, the
+    worker is killed and this call fails instead of pinning the CPU.
+    """
+    rows: list[tuple[float, str, float]] = []
+    timed_out = False
+    for raw in images[:1]:
+        img = downscale_for_paddle(decode_image(raw), max_edge=max_edge)
+        extra, timed_out = run_one(img, timeout_sec=timeout_sec)
+        rows.extend(extra)
+        if timed_out:
+            break
+    if timed_out and not rows:
+        return {
+            "ok": False,
+            "error": "识别超时，请再试一次",
+            "text": "",
+            "lines": [],
+            "engine": "paddleocr",
+        }
+    lines = merge_rows(rows)
+    return {
+        "ok": True,
+        "text": "\n".join(lines),
+        "lines": lines,
+        "engine": "paddleocr",
+    }
+
+
 def recognize_item_name_images(images: list[str]) -> dict[str, Any]:
     """Auction tooltip titles are already cropped. Skip ornate roster matching."""
     rows: list[tuple[float, str, float]] = []
@@ -569,31 +734,73 @@ class Handler(BaseHTTPRequestHandler):
             task = str(body.get("task") or "general")
             if task == "auction_item_name":
                 result = recognize_item_name_images(images)
+            elif task == "boss_name":
+                result = recognize_plain_images(
+                    images, max_edge=360, timeout_sec=8.0
+                )
+            elif task == "boss_time":
+                result = recognize_plain_images(
+                    images, max_edge=480, timeout_sec=8.0
+                )
             else:
                 result = recognize_images(images)
             result["ms"] = int((time.time() - started) * 1000)
             result["task"] = task
-            self._send(200, result)
+            code = 200 if result.get("ok", True) else 503
+            self._send(code, result)
         except Exception as exc:
             self._send(500, {"ok": False, "error": f"ocr failed: {exc}"})
         finally:
             _recognize_lock.release()
 
 
-def _load_models() -> None:
+def _load_models(force: bool = False) -> None:
     global _models_ready, _models_error
     with _load_lock:
-        if _models_ready or _models_error:
+        if not force and (_models_ready or _models_error):
             return
+        _models_error = ""
+        _models_ready = False
         print("[guild-ocr] loading PaddleOCR models…", flush=True)
         try:
-            get_ocr()
-            run_one(Image.new("RGB", (96, 32), (20, 24, 28)))
+            _stop_worker()
+            _start_worker()
+            _rows, timed_out = run_one(
+                Image.new("RGB", (96, 32), (20, 24, 28)),
+                timeout_sec=90.0,
+                allow_reload=False,
+            )
+            if timed_out:
+                raise RuntimeError("warmup timed out")
             _models_ready = True
             print("[guild-ocr] models ready", flush=True)
         except Exception as exc:
             _models_error = str(exc)
+            _stop_worker()
             print(f"[guild-ocr] model load failed: {exc}", flush=True)
+
+
+def _selftest_kill() -> None:
+    """A worker that ignores the job must die, and the call must return."""
+    os.environ["GUILD_OCR_WORKER_SLEEP"] = "1"
+    _start_worker()
+    proc = _worker
+    assert proc is not None and proc.is_alive()
+    started = time.time()
+    rows, timed_out = run_one(
+        Image.new("RGB", (32, 16), (0, 0, 0)),
+        timeout_sec=1.0,
+        allow_reload=False,
+    )
+    elapsed = time.time() - started
+    alive = proc.is_alive()
+    _stop_worker()
+    if rows or not timed_out or alive or elapsed > 6:
+        raise SystemExit(
+            f"kill selftest failed rows={rows} timed_out={timed_out} "
+            f"alive={alive} elapsed={elapsed:.2f}"
+        )
+    print(f"[guild-ocr] kill selftest ok in {elapsed:.2f}s", flush=True)
 
 
 def main() -> None:
@@ -603,4 +810,7 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    if os.environ.get("GUILD_OCR_SELFTEST") == "kill":
+        _selftest_kill()
+    else:
+        main()

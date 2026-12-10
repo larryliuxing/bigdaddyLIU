@@ -278,6 +278,8 @@ export interface Boss {
   color: string;
   spawnRate: number;
   intervalHours: number;
+  /** Minutes after the countdown ends before an unclicked boss is auto-marked 未刷新. */
+  missGraceMinutes: number;
   lastKillAt: string | null;
   nextSpawnAt: string | null;
   dropsNote: string | null;

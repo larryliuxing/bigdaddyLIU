@@ -363,6 +363,12 @@ function fuzzyMatchExpected(text: string, expected: string): boolean {
   return false;
 }
 
+/** Latin/digit run of a name. Fullwidth letters fold; case does not matter. */
+function nameLatin(text: string) {
+  const folded = text.normalize("NFKC");
+  return (folded.match(/[A-Za-z0-9]+/g) ?? []).join("").toLowerCase();
+}
+
 export function extractDetectedName(
   nameText: string,
   expectedName: string,
@@ -370,6 +376,29 @@ export function extractDetectedName(
   const normalized = normalizeOcrText(nameText);
   const expected = expectedName.trim();
   if (!expected) return { matched: false, detectedName: null };
+
+  const trimmed = nameText.trim();
+  if (!trimmed) return { matched: false, detectedName: null };
+
+  // 双PVC 这类中英混合名：英文整段都要在，大小写不限。
+  // 名字前后的 O哈哈哈O 之类装饰不影响，中文对上即可。
+  const expectedLatin = nameLatin(expected);
+  if (expectedLatin) {
+    // Compare the raw OCR text. The power normalizer turns O/S/B into
+    // digits, which would reject an English name such as PVC or Boss.
+    const seenLatin = nameLatin(trimmed);
+    const expectedChinese = expected.replace(/[^\u4e00-\u9fff]/g, "");
+    const seenChinese = normalized.replace(/[^\u4e00-\u9fff]/g, "");
+    const chineseOk =
+      !expectedChinese ||
+      seenChinese.includes(expectedChinese) ||
+      fuzzyMatchExpected(trimmed, expectedChinese);
+    const matched = seenLatin.includes(expectedLatin) && chineseOk;
+    return {
+      matched,
+      detectedName: matched ? expected : trimmed,
+    };
+  }
 
   const compact = collapseForMatch(normalized, expected);
   if (!compact) return { matched: false, detectedName: null };
@@ -431,7 +460,7 @@ export function parseCombatPowerScreenshot(
       combatPower: powerTop,
       powerTop,
       detectedName: null,
-      error: "请先在截图上点击蓝色角色名",
+      error: "请先在截图上框选自己的角色名",
     };
   }
 
@@ -442,8 +471,8 @@ export function parseCombatPowerScreenshot(
       powerTop,
       detectedName: nameResult.detectedName,
       error: nameResult.detectedName
-        ? `点击区域识别为「${nameResult.detectedName}」，与账号「${expectedName}」不一致，请点准本人蓝色名字`
-        : `点击区域未识别到「${expectedName}」，请对准蓝色角色名再点一次`,
+        ? `框选区域识别为「${nameResult.detectedName}」，与账号「${expectedName}」不一致，请框住本人名字`
+        : `框选区域未识别到「${expectedName}」，请对准角色名再框一次`,
     };
   }
 
@@ -453,7 +482,7 @@ export function parseCombatPowerScreenshot(
       combatPower: null,
       powerTop,
       detectedName: nameResult.detectedName,
-      error: "请先点击战斗力数字完成识别（仅接受 4–6 位）",
+      error: "请先框选左上角战力数字完成识别（仅接受 4–6 位）",
     };
   }
 

@@ -66,7 +66,7 @@ const needClick = parseCombatPowerScreenshot(
   "唐小虎",
 );
 assert.equal(needClick.ok, false);
-assert.match(String(needClick.error), /点击/);
+assert.match(String(needClick.error), /框选/);
 
 const ok = parseCombatPowerScreenshot(
   { nameText: "唐小虎", powerTop: 4776 },
@@ -87,6 +87,31 @@ const tooShort = parseCombatPowerScreenshot(
   "唐小虎",
 );
 assert.equal(tooShort.ok, false);
+
+// Decorative prefix/suffix is fine when the Chinese matches.
+assert.equal(
+  extractDetectedName("O哈哈哈O中院陈清泉", "中院陈清泉").matched,
+  true,
+);
+assert.equal(
+  extractDetectedName("中院陈清泉O哈哈哈O", "中院陈清泉").matched,
+  true,
+);
+assert.equal(extractDetectedName("哈哈哈", "中院陈清泉").matched, false);
+
+// Mixed Chinese + English, case-insensitive. English must be present.
+assert.equal(extractDetectedName("双PVC", "双PVC").matched, true);
+assert.equal(extractDetectedName("双pvc", "双PVC").matched, true);
+assert.equal(extractDetectedName("双Pvc", "双pvc").matched, true);
+assert.equal(extractDetectedName("O哈哈哈O双pvc", "双PVC").matched, true);
+assert.equal(extractDetectedName("双", "双PVC").matched, false);
+assert.equal(extractDetectedName("双ABC", "双PVC").matched, false);
+assert.equal(extractDetectedName("PVC", "pvc").matched, true);
+assert.equal(extractDetectedName("双", "pvc").matched, false);
+assert.equal(extractDetectedName("双ＰＶＣ", "双pvc").matched, true);
+assert.equal(extractDetectedName("Boss", "boss").matched, true);
+assert.equal(extractDetectedName("boss", "Boss").matched, true);
+assert.equal(extractDetectedName("b0ss", "Boss").matched, false);
 
 // Saturated cyan HUD names (飞飞 / 抖音绵羊) must score as ink.
 assert.ok(nameGlyphScore(16, 123, 242) >= 16);

@@ -40,7 +40,7 @@ export async function POST(request: Request) {
 
   if (!ocrNameText.trim()) {
     return NextResponse.json(
-      { error: "请先在截图上点击蓝色角色名完成校验" },
+      { error: "请先在截图上框选自己的角色名完成校验" },
       { status: 400 },
     );
   }

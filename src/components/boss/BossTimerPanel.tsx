@@ -2,12 +2,9 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Boss, BossRoomState, SessionUser } from "@/lib/types";
-import {
-  formatBeijingDateTime,
-  formatCountdown,
-} from "@/lib/auction/client";
-import { TimerIcon } from "@/components/Icons";
+import { formatBeijingDateTime } from "@/lib/auction/client";
 import { BossDropsLightbox } from "@/components/boss/BossDropsViewer";
+import { playBossKillSound } from "@/lib/boss/killSound";
 import {
   playLaiLaLaoDi,
   resetBossSpawnSoundCache,
@@ -25,6 +22,62 @@ const SPARKS = [
   { sx: "-36px", sy: "44px", left: "46%", top: "48%", delay: "80ms" },
   { sx: "44px", sy: "40px", left: "54%", top: "50%", delay: "120ms" },
 ];
+
+function rateTag(spawnRate: number) {
+  if (spawnRate >= 100) return { label: "金", tier: "gold", color: "#e3c56a" };
+  if (spawnRate >= 50) return { label: "紫", tier: "purple", color: "#c4b5fd" };
+  return { label: "粉", tier: "pink", color: "#f0abfc" };
+}
+
+/** 后台选了金色就显示金色。紫、粉仍按刷新概率，避免已有格子变色。 */
+function bossTag(color: string | null | undefined, spawnRate: number) {
+  const c = (color || "").toLowerCase();
+  if (c === "#e8a84a" || c === "#e3c56a" || c === "gold") {
+    return { label: "金", tier: "gold", color: "#e3c56a" };
+  }
+  return rateTag(spawnRate);
+}
+
+function formatTrackerRemain(remain: number | null, ready: boolean) {
+  if (remain == null) return "未设置";
+  if (ready) return "已出现";
+  const hours = Math.floor(remain / 3600);
+  const minutes = Math.floor((remain % 3600) / 60);
+  const seconds = remain % 60;
+  if (hours > 0) return `${hours}小时${minutes}分`;
+  if (minutes > 0) return `${minutes}分钟`;
+  return `${seconds}秒`;
+}
+
+function formatSpawnWhen(iso: string | null) {
+  if (!iso) return "时间未设置";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "时间未设置";
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Shanghai",
+    month: "numeric",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).formatToParts(d);
+  const pick = (type: Intl.DateTimeFormatPartTypes) =>
+    parts.find((part) => part.type === type)?.value ?? "";
+  return `${pick("month")}月${pick("day")}日 ${pick("hour")}:${pick("minute")}`;
+}
+
+function clickerLine(boss: Boss) {
+  if (boss.activeRound) {
+    const names = boss.activeRound.votes.map((vote) => vote.memberName);
+    return { k: "在点", v: names.length ? names.join("、") : "等待" };
+  }
+  if (!boss.lastMark) return { k: "上次", v: "还没有" };
+  if (boss.lastMark.source === "admin") {
+    return { k: "上次", v: boss.lastMark.adminName || "管理员" };
+  }
+  const names = boss.lastMark.members.map((person) => person.memberName);
+  return { k: "上次", v: names.length ? names.join("、") : "还没有" };
+}
 
 function lastMarkTitle(boss: Boss) {
   if (!boss.lastMark) return "";
@@ -44,7 +97,6 @@ function BossCard({
   soundOn,
   onSpawnReady,
   now,
-  voteNeed,
 }: {
   boss: Boss;
   member: Extract<SessionUser, { type: "member" }> | null;
@@ -57,6 +109,7 @@ function BossCard({
   voteNeed: number;
 }) {
   const [burstKey, setBurstKey] = useState(0);
+  const [killKey, setKillKey] = useState(0);
   const prevRemain = useRef<number | null>(null);
   const armed = useRef(false);
   const lastSpawnAt = useRef(boss.nextSpawnAt);
@@ -104,15 +157,36 @@ function BossCard({
     return () => window.clearTimeout(t);
   }, [burstKey]);
 
+  useEffect(() => {
+    if (!killKey) return;
+    const t = window.setTimeout(() => setKillKey(0), 900);
+    return () => window.clearTimeout(t);
+  }, [killKey]);
+
   const markTitle = lastMarkTitle(boss);
   const hasDrops = Boolean(boss.hasDropsImage || boss.dropsImage || boss.dropsNote);
   const isReady = remain === 0 && Boolean(boss.nextSpawnAt);
   const isUrgent = remain != null && remain > 0 && remain <= URGENT_SECONDS;
+  const tag = bossTag(boss.color, boss.spawnRate);
+  const spawnWhen = formatSpawnWhen(boss.nextSpawnAt);
+  const clickers = clickerLine(boss);
+  const remainText = formatTrackerRemain(remain, isReady);
+  const remainLine =
+    remain != null && !isReady ? `还剩 ${remainText}` : remainText;
+  const whenLine =
+    spawnWhen === "时间未设置" ? spawnWhen : `${spawnWhen} 刷新`;
 
   return (
     <article
-      className={`boss-card rounded-2xl p-4 ${isReady ? "is-ready" : ""} ${isUrgent ? "is-urgent" : ""}`}
-      style={{ ["--boss-fx" as string]: boss.color }}
+      className={`boss-card boss-tile boss-tier-${tag.tier} flex min-w-0 flex-col ${isReady ? "is-ready" : ""} ${isUrgent ? "is-urgent" : ""}`}
+      style={{ ["--boss-fx" as string]: tag.color }}
+      title={[
+        `最后击杀 ${formatBeijingDateTime(boss.lastKillAt)}`,
+        `下次刷新 ${formatBeijingDateTime(boss.nextSpawnAt)}`,
+        markTitle ? `上次记录 ${markTitle}` : "",
+      ]
+        .filter(Boolean)
+        .join(" · ")}
     >
       {burstKey > 0 && (
         <>
@@ -136,116 +210,61 @@ function BossCard({
         </>
       )}
 
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div>
-          <h3
-            className="text-3xl font-extrabold tracking-wide sm:text-4xl"
-            style={{ color: boss.color }}
-          >
-            {boss.name}
-          </h3>
-          <p className="mt-1 text-sm text-[var(--text-muted)]">
-            刷新概率 {boss.spawnRate}% · 间隔 {boss.intervalHours} 小时
-          </p>
-        </div>
+      {killKey > 0 && (
+        <>
+          <span key={`kill-flash-${killKey}`} className="boss-kill-flash" />
+          <span key={`kill-stamp-${killKey}`} className="boss-kill-stamp">
+            已击杀
+          </span>
+        </>
+      )}
+
+      <span className="boss-fx" aria-hidden />
+
+      <div className="flex min-w-0 items-center justify-between gap-1">
+        <h3 className="boss-name truncate font-semibold text-[#f6edd4]">
+          {boss.name}
+        </h3>
+        <span className="boss-rarity shrink-0" style={{ color: tag.color }}>
+          {tag.label}
+        </span>
         <button
           type="button"
-          className="rounded-lg bg-[#2b4d8f] px-3 py-1.5 text-xs font-medium text-white disabled:opacity-50"
+          className="boss-drop shrink-0"
           disabled={!hasDrops}
           title={hasDrops ? "查看掉落说明" : "暂无掉落说明"}
           onClick={() => onOpenDrops(boss)}
         >
-          查询掉落物
+          掉落
         </button>
       </div>
 
-      <div className="mt-3 space-y-1 text-xs text-[var(--text-muted)]">
-        <p>最后击杀 {formatBeijingDateTime(boss.lastKillAt)}</p>
-        <p>下次刷新 {formatBeijingDateTime(boss.nextSpawnAt)}</p>
+      <div className="boss-body">
+        <p className="boss-line boss-countdown">{remainLine}</p>
+        <p className="boss-line boss-when">{whenLine}</p>
       </div>
-
-      <div className="mt-4 text-center">
-        <p
-          className={`boss-countdown text-4xl font-semibold tracking-wide tabular-nums ${isReady ? "text-[var(--accent-gold)]" : ""}`}
-        >
-          {isReady ? "已刷新" : formatCountdown(remain)}
-        </p>
-        <p className="mt-1 text-xs text-[var(--text-muted)]">
-          {!boss.nextSpawnAt
-            ? "尚未设置刷新时间"
-            : isReady
-              ? "来啦老弟 · 可出发"
-              : isUrgent
-                ? "即将刷新！"
-                : "距离刷新"}
-        </p>
-      </div>
-
-      {boss.activeRound && (
-        <div className="mt-3 rounded-xl border border-[rgba(232,168,74,0.35)] bg-[#1a1620] px-3 py-2.5">
-          <p className="text-[11px] tracking-wide text-[var(--text-muted)]">
-            投票进行中
-          </p>
-          <p className="mt-0.5 text-sm font-semibold text-[var(--text-primary)]">
-            {boss.activeRound.voteType === "killed" ? "已击杀" : "未刷新"}
-            {" · "}
-            {boss.activeRound.voteCount}/{voteNeed} 人
-            {" · "}
-            剩余{" "}
-            {Math.max(
-              0,
-              Math.floor(
-                (new Date(boss.activeRound.expiresAt).getTime() - now) / 1000,
-              ),
-            )}
-            秒
-          </p>
-          <p className="mt-0.5 text-xs text-[var(--text-muted)]">
-            {boss.activeRound.votes.map((v) => v.memberName).join("、") ||
-              "等待投票"}
-            {" · "}
-            点另一项即反对；{voteNeed > 1 ? `${voteNeed} 人立刻通过，` : ""}
-            10 秒无人反对也会生效
-          </p>
-        </div>
-      )}
-
-      <div className="mt-3 rounded-xl border border-[rgba(123,108,255,0.28)] bg-[#151a2c] px-3 py-2.5">
-        <p className="text-[11px] tracking-wide text-[var(--text-muted)]">
-          {boss.lastMark?.source === "admin" ? "上次维护" : "上次投票"}
-        </p>
-        {boss.lastMark && markTitle ? (
-          <>
-            <p className="mt-0.5 text-base font-semibold text-[var(--text-primary)]">
-              {markTitle}
-            </p>
-            <p className="mt-0.5 text-xs text-[var(--text-muted)]">
-              {boss.lastMark.source === "vote" && boss.lastMark.voteType
-                ? `${boss.lastMark.voteType === "killed" ? "已击杀" : "未刷新"} · `
-                : ""}
-              {formatBeijingDateTime(boss.lastMark.at)}
-            </p>
-          </>
-        ) : (
-          <p className="mt-0.5 text-sm text-[var(--text-muted)]">
-            还没有投票或管理员维护
-          </p>
-        )}
-      </div>
+      <p className="boss-fact" title={markTitle || clickers.v}>
+        <span className="boss-fact-k">{clickers.k}</span>
+        <span className="boss-fact-v">{clickers.v}</span>
+      </p>
 
       {member && (
-        <div className="mt-3 grid grid-cols-2 gap-2">
+        <div className="boss-acts">
           <button
             type="button"
-            className="rounded-xl bg-[#e23d4a] px-3 py-2.5 text-sm font-semibold disabled:opacity-50"
+            className="boss-act boss-act-kill"
             disabled={busy}
-            onClick={() => onVote(boss.id, "killed")}
+            onClick={() => {
+              setKillKey((key) => key + 1);
+              if (soundOn) void playBossKillSound();
+              onVote(boss.id, "killed");
+            }}
           >
             已击杀
           </button>
           <button
             type="button"
-            className="rounded-xl border border-[var(--border-soft)] bg-[#1c2230] px-3 py-2.5 text-sm font-semibold disabled:opacity-50"
+            className="boss-act boss-act-miss"
             disabled={busy}
             onClick={() => onVote(boss.id, "not_spawned")}
           >
@@ -258,7 +277,7 @@ function BossCard({
 }
 
 function isTerminalVoteLog(message: string) {
-  return /成功生效|已生效（|已生效，|超时未通过|反对「|管理员维护|投票失败/.test(
+  return /成功生效|已生效（|已生效，|超时未通过|反对「|管理员维护|投票失败|自动记为未刷新/.test(
     message,
   );
 }
@@ -504,33 +523,22 @@ export function BossTimerPanel({
 
   return (
     <div className="app-shell">
-      <div className={compact ? "app-frame" : "auction-frame"}>
+      <div className="boss-frame">
         <div className="grid-bg" />
 
-        <header className="relative z-10 mb-4 flex flex-wrap items-start justify-between gap-3">
+        <header className="relative z-10 mb-4 flex flex-wrap items-end justify-between gap-3 border-b border-[#3a3122] pb-3">
           <div>
-            <div className="flex items-center gap-2">
-              <span
-                className="feature-icon !h-9 !w-9"
-                style={{ background: "#243048" }}
-              >
-                <TimerIcon />
-              </span>
-              <h1 className="text-2xl font-bold">内部计时器</h1>
-            </div>
-            <div className="mt-2 flex flex-wrap gap-2 text-xs">
-              <span className="rounded-full bg-[#1c2230] px-2.5 py-1 text-[var(--text-muted)]">
-                在线 {room?.onlineCount ?? 0} 人
-              </span>
-              <span className="rounded-full bg-[#1f3d2d] px-2.5 py-1 text-emerald-300">
-                已连接 · {member?.name ?? "游客"}
-              </span>
-            </div>
+            <p className="text-[11px] tracking-[0.18em] text-[#8d8372]">
+              内部计时器 · 在线 {room?.onlineCount ?? 0} · {member?.name ?? "游客"}
+            </p>
+            <h1 className="mt-1 text-[22px] font-semibold tracking-wide text-[#f0d78c]">
+              BOSS 下一次出现时间
+            </h1>
           </div>
           <div className="relative z-20 flex flex-wrap gap-2">
             <button
               type="button"
-              className="btn-ghost text-sm"
+              className="boss-tool"
               onClick={() => {
                 unlockBossSpawnSound();
                 setSoundOn((v) => !v);
@@ -541,7 +549,7 @@ export function BossTimerPanel({
             </button>
             <button
               type="button"
-              className="btn-ghost text-sm"
+              className="boss-tool"
               onClick={() => {
                 resetBossSpawnSoundCache();
                 void playLaiLaLaoDi();
@@ -553,7 +561,7 @@ export function BossTimerPanel({
             {!compact && (
               <button
                 type="button"
-                className="btn-ghost text-sm"
+                className="boss-tool"
                 onClick={() => {
                   window.location.assign("/boss/float");
                 }}
@@ -563,7 +571,7 @@ export function BossTimerPanel({
             )}
             <button
               type="button"
-              className="btn-ghost text-sm"
+              className="boss-tool"
               onClick={goHome}
             >
               返回导航
@@ -571,9 +579,8 @@ export function BossTimerPanel({
           </div>
         </header>
 
-        <p className="relative z-10 mb-3 text-xs text-[var(--text-muted)]">
-          点「已击杀」或「未刷新」开始投票。达到 {room?.voteNeed ?? 3}{" "}
-          人立刻生效；不够人数时 10 秒内没人点另一项（反对）也会生效。卡片会记下投票的人；管理员改时间记为管理员维护。
+        <p className="relative z-10 mb-3 text-sm leading-relaxed text-[#f6edd4]">
+          BOSS 表靠大家一起维护。击杀了就点「已击杀」，确定没刷新就点「未刷新」。未刷新不点的话，过一段时间会自动标成未刷新。不要乱点。
         </p>
 
         {error && (
@@ -582,9 +589,17 @@ export function BossTimerPanel({
           </p>
         )}
 
-        <section className="relative z-10 space-y-3 pb-28">
+        <section
+          className="boss-grid relative z-10 pb-28"
+          style={{
+            display: "grid",
+            width: "100%",
+            gap: 10,
+            gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
+          }}
+        >
           {!room && (
-            <div className="rounded-2xl border border-[var(--border-soft)] bg-[rgba(18,22,34,0.95)] px-4 py-10 text-center text-sm text-[var(--text-muted)]">
+            <div className="boss-grid-span rounded-2xl border border-[var(--border-soft)] bg-[rgba(18,22,34,0.95)] px-4 py-10 text-center text-sm text-[var(--text-muted)]">
               加载中…
             </div>
           )}
@@ -604,13 +619,13 @@ export function BossTimerPanel({
               />
             ))}
           {room && bosses.length === 0 && (
-            <div className="rounded-2xl border border-[var(--border-soft)] bg-[rgba(18,22,34,0.95)] px-4 py-10 text-center text-sm text-[var(--text-muted)]">
+            <div className="boss-grid-span rounded-2xl border border-[var(--border-soft)] bg-[rgba(18,22,34,0.95)] px-4 py-10 text-center text-sm text-[var(--text-muted)]">
               暂无 BOSS，请管理员在后台添加
             </div>
           )}
 
           {systemLogs.length > 0 && (
-            <div className="rounded-2xl border border-[var(--border-soft)] bg-[rgba(18,22,34,0.95)] px-4 py-3">
+            <div className="boss-grid-span rounded-2xl border border-[var(--border-soft)] bg-[rgba(18,22,34,0.95)] px-4 py-3">
               <p className="mb-2 text-xs text-[var(--text-muted)]">系统日志</p>
               <ul className="space-y-1 text-xs text-[var(--text-muted)]">
                 {systemLogs.map((msg) => (

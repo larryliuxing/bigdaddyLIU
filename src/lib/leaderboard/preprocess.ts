@@ -107,6 +107,16 @@ function cropRatio(
   );
 }
 
+/** User-drawn box, exported for the leaderboard drag-select OCR. */
+export async function cropRectDataUrl(
+  source: File | Blob | string,
+  rect: RatioRect,
+  scale = 1,
+): Promise<string> {
+  const img = await loadImageForOcr(source);
+  return cropRatio(img, rect, scale).toDataURL("image/png");
+}
+
 /**
  * Score HUD name ink: saturated cyan (飞飞 / 抖音绵羊), washed light
  * blue, and ice-blue 丶 dots. Rejects orange icons, gold level digits,

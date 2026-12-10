@@ -9,7 +9,7 @@ import {
   type RatioRect,
 } from "./ocrCrops";
 import {
-  formatParsedBeijingTimes,
+  formatParsedBeijingTime,
   matchBossFromOcr,
   parseBossTimesFromOcr,
 } from "./ocrParse";
@@ -43,17 +43,13 @@ function pickBestNameText(chunks: string[], bossNames: string[]) {
 }
 
 function pickBestTimeText(chunks: string[]) {
-  let bestCount = 0;
-  let bestFormatted = "";
-  for (const chunk of chunks) {
-    const times = parseBossTimesFromOcr(chunk);
-    if (times.length > bestCount) {
-      bestCount = times.length;
-      bestFormatted = formatParsedBeijingTimes(times);
-    }
-  }
-  if (bestFormatted) return bestFormatted;
-  return formatParsedBeijingTimes(parseBossTimesFromOcr(chunks.join("\n")));
+  const source = chunks[0] || chunks.join("\n");
+  const times =
+    parseBossTimesFromOcr(source).length > 0
+      ? parseBossTimesFromOcr(source)
+      : parseBossTimesFromOcr(chunks.join("\n"));
+  if (!times.length) return "";
+  return formatParsedBeijingTime(times[0]);
 }
 
 export type BossNameOcrResult = {

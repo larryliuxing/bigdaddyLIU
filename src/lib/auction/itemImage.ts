@@ -39,6 +39,7 @@ export async function readJsonBodyCapped(
 ): Promise<{ tooLarge: true } | { tooLarge?: false; body: unknown }> {
   const declared = Number(request.headers.get("content-length") || 0);
   if (Number.isFinite(declared) && declared > maxBytes) {
+    await request.body?.cancel().catch(() => undefined);
     return { tooLarge: true };
   }
 
