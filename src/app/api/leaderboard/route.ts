@@ -6,6 +6,7 @@ import {
   upsertLeaderboardEntry,
 } from "@/lib/db";
 import { parseCombatPowerScreenshot } from "@/lib/leaderboard/parse";
+import { parseLeaderboardProfession } from "@/lib/leaderboard/profession";
 import {
   readJsonBodyCapped,
   sanitizeAuctionItemImage,
@@ -37,6 +38,11 @@ export async function POST(request: Request) {
   const powerTop =
     typeof body?.powerTop === "number" ? body.powerTop : null;
   const imageData = sanitizeAuctionItemImage(body?.imageData);
+  const profession = parseLeaderboardProfession(body?.profession);
+
+  if (!profession) {
+    return NextResponse.json({ error: "请选择职业" }, { status: 400 });
+  }
 
   if (!ocrNameText.trim()) {
     return NextResponse.json(
@@ -70,6 +76,7 @@ export async function POST(request: Request) {
     memberName: member.name,
     combatPower: parsed.combatPower,
     ocrName: parsed.detectedName || member.name,
+    profession,
     imageData,
   });
 

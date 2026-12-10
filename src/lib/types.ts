@@ -254,6 +254,8 @@ export interface LeaderboardEntry {
   memberId: number;
   memberName: string;
   combatPower: number;
+  /** Class chosen when this power screenshot was submitted. */
+  profession: string | null;
   ocrName: string;
   /** Whether a verification screenshot is stored (full image fetched on demand). */
   hasImage: boolean;
