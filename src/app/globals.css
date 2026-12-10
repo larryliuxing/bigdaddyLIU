@@ -97,7 +97,7 @@ select {
 .boss-grid > article {
   min-width: 0;
   max-width: 100%;
-  aspect-ratio: 1 / 1;
+  aspect-ratio: 3 / 2;
   height: auto;
 }
 
@@ -393,36 +393,25 @@ select {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 4px;
   min-height: 0;
 }
 
-.boss-remain-k {
-  color: #a89878;
-  font-size: clamp(11px, 0.9vw, 14px);
-  font-weight: 600;
-  letter-spacing: 0.14em;
-  line-height: 1;
-}
-
-.boss-when {
-  display: flex;
-  align-items: baseline;
-  justify-content: center;
-  gap: 6px;
-  margin: 2px 0 0;
-  color: #f6edd4;
-  font-size: clamp(14px, 1.55vw, 22px);
+.boss-line {
+  margin: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: clamp(16px, 1.65vw, 26px);
   font-weight: 650;
-  line-height: 1.2;
+  line-height: 1.25;
+  text-align: center;
   white-space: nowrap;
 }
 
-.boss-when-k {
-  color: #a89878;
-  font-size: 0.72em;
-  font-weight: 600;
-  letter-spacing: 0.12em;
+.boss-when {
+  color: #b7d4ff;
+  text-shadow: 0 0 12px rgba(140, 180, 255, 0.35);
 }
 
 .boss-rarity {
@@ -487,10 +476,8 @@ select {
 
 .boss-tile .boss-countdown {
   animation: none;
-  color: #f0d78c;
-  white-space: nowrap;
+  color: #ffe08a;
   margin: 0;
-  font-size: clamp(20px, 2.5vw, 40px);
   text-shadow: 0 0 10px rgba(227, 197, 106, 0.28);
 }
 
@@ -1240,6 +1227,68 @@ select {
 .boss-card.is-ready .boss-countdown {
   animation: boss-countdown-glow 0.9s ease-in-out infinite;
   color: color-mix(in srgb, var(--boss-fx) 40%, white);
+}
+
+@keyframes boss-kill-flash {
+  0% {
+    opacity: 0;
+  }
+  20% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes boss-kill-stamp {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -40%) rotate(-12deg) scale(1.35);
+  }
+  25% {
+    opacity: 1;
+    transform: translate(-50%, -50%) rotate(-8deg) scale(1);
+  }
+  70% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -58%) rotate(-8deg) scale(0.96);
+  }
+}
+
+.boss-card > .boss-kill-flash {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+  background: radial-gradient(
+    circle at 50% 42%,
+    rgba(255, 214, 120, 0.62),
+    rgba(255, 80, 70, 0.18) 42%,
+    transparent 70%
+  );
+  animation: boss-kill-flash 0.7s ease-out forwards;
+}
+
+.boss-card > .boss-kill-stamp {
+  position: absolute;
+  left: 50%;
+  top: 46%;
+  z-index: 5;
+  pointer-events: none;
+  padding: 4px 12px;
+  border: 3px solid #ffe7a8;
+  border-radius: 8px;
+  color: #ffe7a8;
+  background: rgba(40, 16, 12, 0.45);
+  font-size: clamp(18px, 1.6vw, 28px);
+  font-weight: 800;
+  letter-spacing: 0.18em;
+  text-shadow: 0 0 16px rgba(255, 196, 80, 0.8);
+  animation: boss-kill-stamp 0.85s ease-out forwards;
 }
 
 .boss-burst {

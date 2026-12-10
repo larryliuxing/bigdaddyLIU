@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { Boss, BossRoomState, SessionUser } from "@/lib/types";
 import { formatBeijingDateTime } from "@/lib/auction/client";
 import { BossDropsLightbox } from "@/components/boss/BossDropsViewer";
+import { playBossKillSound } from "@/lib/boss/killSound";
 import {
   playLaiLaLaoDi,
   resetBossSpawnSoundCache,
@@ -108,6 +109,7 @@ function BossCard({
   voteNeed: number;
 }) {
   const [burstKey, setBurstKey] = useState(0);
+  const [killKey, setKillKey] = useState(0);
   const prevRemain = useRef<number | null>(null);
   const armed = useRef(false);
   const lastSpawnAt = useRef(boss.nextSpawnAt);
@@ -155,6 +157,12 @@ function BossCard({
     return () => window.clearTimeout(t);
   }, [burstKey]);
 
+  useEffect(() => {
+    if (!killKey) return;
+    const t = window.setTimeout(() => setKillKey(0), 900);
+    return () => window.clearTimeout(t);
+  }, [killKey]);
+
   const markTitle = lastMarkTitle(boss);
   const hasDrops = Boolean(boss.hasDropsImage || boss.dropsImage || boss.dropsNote);
   const isReady = remain === 0 && Boolean(boss.nextSpawnAt);
@@ -162,6 +170,11 @@ function BossCard({
   const tag = bossTag(boss.color, boss.spawnRate);
   const spawnWhen = formatSpawnWhen(boss.nextSpawnAt);
   const clickers = clickerLine(boss);
+  const remainText = formatTrackerRemain(remain, isReady);
+  const remainLine =
+    remain != null && !isReady ? `还剩 ${remainText}` : remainText;
+  const whenLine =
+    spawnWhen === "时间未设置" ? spawnWhen : `${spawnWhen} 刷新`;
 
   return (
     <article
@@ -197,6 +210,15 @@ function BossCard({
         </>
       )}
 
+      {killKey > 0 && (
+        <>
+          <span key={`kill-flash-${killKey}`} className="boss-kill-flash" />
+          <span key={`kill-stamp-${killKey}`} className="boss-kill-stamp">
+            已击杀
+          </span>
+        </>
+      )}
+
       <span className="boss-fx" aria-hidden />
 
       <div className="flex min-w-0 items-center justify-between gap-1">
@@ -218,16 +240,8 @@ function BossCard({
       </div>
 
       <div className="boss-body">
-        {remain != null && !isReady && (
-          <span className="boss-remain-k">还剩</span>
-        )}
-        <p className="boss-countdown text-center font-semibold leading-none tracking-wide">
-          {formatTrackerRemain(remain, isReady)}
-        </p>
-        <p className="boss-when">
-          <span className="boss-when-v">{spawnWhen}</span>
-          <span className="boss-when-k">刷新</span>
-        </p>
+        <p className="boss-line boss-countdown">{remainLine}</p>
+        <p className="boss-line boss-when">{whenLine}</p>
       </div>
       <p className="boss-fact" title={markTitle || clickers.v}>
         <span className="boss-fact-k">{clickers.k}</span>
@@ -240,7 +254,11 @@ function BossCard({
             type="button"
             className="boss-act boss-act-kill"
             disabled={busy}
-            onClick={() => onVote(boss.id, "killed")}
+            onClick={() => {
+              setKillKey((key) => key + 1);
+              if (soundOn) void playBossKillSound();
+              onVote(boss.id, "killed");
+            }}
           >
             已击杀
           </button>
