@@ -9,6 +9,7 @@ import type {
 } from "@/lib/types";
 import { compressAuctionItemImage } from "@/lib/auction/itemImageClient";
 import { extractDetectedName } from "@/lib/leaderboard/parse";
+import { LEADERBOARD_PROFESSIONS } from "@/lib/leaderboard/profession";
 import type { RatioRect } from "@/lib/leaderboard/regions";
 import {
   formatThresholdPercentLabel,
@@ -101,6 +102,15 @@ function NameButton({
   );
 }
 
+function ProfessionTag({ profession }: { profession: string | null }) {
+  if (!profession) return null;
+  return (
+    <span className="rounded-full border border-[var(--border-soft)] px-1.5 py-0.5 text-[10px] text-[var(--text-muted)]">
+      {profession}
+    </span>
+  );
+}
+
 export function LeaderboardPanel({
   member,
 }: {
@@ -128,6 +138,7 @@ export function LeaderboardPanel({
   const [clickStep, setClickStep] = useState<"power" | "name">("power");
   const [powerTop, setPowerTop] = useState<number | null>(null);
   const [combatPower, setCombatPower] = useState<number | null>(null);
+  const [profession, setProfession] = useState<string | null>(null);
   const [ocrPowerTopText, setOcrPowerTopText] = useState("");
   const [ocrText, setOcrText] = useState("");
   const [powerPreview, setPowerPreview] = useState<string | null>(null);
@@ -347,11 +358,16 @@ export function LeaderboardPanel({
     previewNameOk === true &&
     powersOk === true &&
     combatPower != null &&
-    Boolean(ocrNameText);
+    Boolean(ocrNameText) &&
+    profession != null;
 
   async function submit() {
     if (!member) {
       setError("请先选择身份登录");
+      return;
+    }
+    if (!profession) {
+      setError("请选择职业");
       return;
     }
     if (!canSubmit) {
@@ -373,6 +389,7 @@ export function LeaderboardPanel({
           ocrNameText,
           ocrPowerTopText,
           powerTop,
+          profession,
           imageData: imageForSave,
         }),
       });
@@ -465,8 +482,9 @@ export function LeaderboardPanel({
           <RankCircle rank={rank} />
           {entry ? (
             <>
-              <div className="px-1">
+              <div className="flex flex-wrap items-center justify-center gap-1 px-1">
                 <NameButton entry={entry} onOpen={openScreenshot} />
+                <ProfessionTag profession={entry.profession} />
               </div>
               <p className="mt-3 text-xl font-bold text-[var(--accent-gold)]">
                 {formatPower(entry.combatPower)}
@@ -536,7 +554,37 @@ export function LeaderboardPanel({
             <h2 className="text-sm font-medium text-[var(--text-muted)]">
               上传本人战力截图
             </h2>
-            <ol className="mt-2 list-decimal space-y-1 pl-5 text-xs leading-5 text-[var(--text-muted)]">
+            <fieldset className="mt-3">
+              <legend className="text-xs text-[var(--text-muted)]">
+                职业（单选）
+              </legend>
+              <div className="mt-2 flex flex-wrap gap-2">
+                {LEADERBOARD_PROFESSIONS.map((name) => {
+                  const selected = profession === name;
+                  return (
+                    <label
+                      key={name}
+                      className={`flex cursor-pointer items-center gap-1.5 rounded-xl border px-3 py-2 text-sm ${
+                        selected
+                          ? "border-[#e8a84a] bg-[#2a2416] text-[#f6edd4]"
+                          : "border-[var(--border-soft)] text-[var(--text-muted)]"
+                      }`}
+                    >
+                      <input
+                        type="radio"
+                        name="leaderboard-profession"
+                        className="accent-[#e8a84a]"
+                        checked={selected}
+                        onChange={() => setProfession(name)}
+                      />
+                      {name}
+                    </label>
+                  );
+                })}
+              </div>
+            </fieldset>
+            <ol className="mt-3 list-decimal space-y-1 pl-5 text-xs leading-5 text-[var(--text-muted)]">
+              <li>选择自己的职业</li>
               <li>上传完整游戏界面截图</li>
               <li>
                 先框选左上角战力数字（剑标旁边，仅接受 4–6 位）
@@ -753,6 +801,7 @@ export function LeaderboardPanel({
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-1">
                       <NameButton entry={entry} onOpen={openScreenshot} />
+                      <ProfessionTag profession={entry.profession} />
                     </div>
                     <p className="mt-1 text-[11px] text-[var(--text-muted)]">
                       {entry.updatedAt}

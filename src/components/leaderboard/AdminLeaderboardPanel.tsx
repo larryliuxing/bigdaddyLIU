@@ -318,6 +318,7 @@ export function AdminLeaderboardPanel({ adminName }: { adminName: string }) {
                     </p>
                     <p className="mt-0.5 text-xs text-[var(--text-muted)]">
                       战力 {formatPower(entry.combatPower)}
+                      {entry.profession ? ` · ${entry.profession}` : ""}
                       {" · "}
                       {formatUpdatedAt(entry.updatedAt)}
                       {entry.belowThreshold ? " · 低于合格线" : ""}

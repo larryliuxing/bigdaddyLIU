@@ -446,6 +446,7 @@ function seedIfEmpty(database: Database.Database) {
     "has_image",
     "INTEGER NOT NULL DEFAULT 0",
   );
+  ensureColumn(database, "leaderboard_entries", "profession", "TEXT");
 
   const bossCount = database
     .prepare("SELECT COUNT(*) as count FROM bosses")
@@ -3609,6 +3610,7 @@ type LeaderboardRow = {
   member_id: number;
   member_name: string;
   combat_power: number;
+  profession: string | null;
   ocr_name: string;
   image_data: string | null;
   updated_at: string;
@@ -3619,6 +3621,7 @@ export function upsertLeaderboardEntry(input: {
   memberName: string;
   combatPower: number;
   ocrName: string;
+  profession?: string | null;
   imageData?: string | null;
 }) {
   const member = getMemberById(input.memberId);
@@ -3630,11 +3633,12 @@ export function upsertLeaderboardEntry(input: {
   ensureDb()
     .prepare(
       `INSERT INTO leaderboard_entries
-         (member_id, member_name, combat_power, ocr_name, image_data, has_image, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, datetime('now'))
+         (member_id, member_name, combat_power, profession, ocr_name, image_data, has_image, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'))
        ON CONFLICT(member_id) DO UPDATE SET
          member_name = excluded.member_name,
          combat_power = excluded.combat_power,
+         profession = COALESCE(excluded.profession, leaderboard_entries.profession),
          ocr_name = excluded.ocr_name,
          image_data = excluded.image_data,
          has_image = excluded.has_image,
@@ -3644,6 +3648,7 @@ export function upsertLeaderboardEntry(input: {
       input.memberId,
       input.memberName,
       input.combatPower,
+      input.profession ?? null,
       input.ocrName,
       imageData,
       hasImage ? 1 : 0,
@@ -3885,7 +3890,7 @@ export function getLeaderboardBoard(thresholdRatio?: number) {
   const rows = ensureDb()
     .prepare(
       `SELECT le.id, le.member_id, COALESCE(m.name, le.member_name) as member_name,
-              le.combat_power, le.ocr_name,
+              le.combat_power, le.profession, le.ocr_name,
               le.has_image, le.updated_at, m.role as member_role
        FROM leaderboard_entries le
        LEFT JOIN members m ON m.id = le.member_id
@@ -3897,6 +3902,7 @@ export function getLeaderboardBoard(thresholdRatio?: number) {
     member_id: number;
     member_name: string;
     combat_power: number;
+    profession: string | null;
     ocr_name: string;
     has_image: number | null;
     updated_at: string;
@@ -3915,6 +3921,7 @@ export function getLeaderboardBoard(thresholdRatio?: number) {
     memberId: row.member_id,
     memberName: row.member_name,
     combatPower: row.combat_power,
+    profession: row.profession ?? null,
     ocrName: row.ocr_name,
     hasImage: Boolean(row.has_image),
     role: (row.member_role || "normal") as MemberRole,
