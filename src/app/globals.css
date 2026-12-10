@@ -89,7 +89,7 @@ select {
 .boss-grid {
   display: grid !important;
   width: 100%;
-  grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  grid-template-columns: minmax(0, 1fr) !important;
   gap: 10px;
   align-items: stretch;
 }
@@ -97,11 +97,11 @@ select {
 .boss-grid > article {
   min-width: 0;
   max-width: 100%;
-  aspect-ratio: 3 / 2;
+  aspect-ratio: auto;
   height: auto;
 }
 
-@media (max-width: 719px) {
+@media (min-width: 720px) {
   .boss-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
   }
@@ -119,6 +119,10 @@ select {
   .boss-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
     gap: 16px !important;
+  }
+
+  .boss-grid > article {
+    aspect-ratio: 3 / 2;
   }
 
   .boss-tile.boss-card {
@@ -504,6 +508,33 @@ select {
   padding-top: 10px;
 }
 
+.boss-confirm-note {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: #f0d78c;
+  font-size: 13px;
+  font-weight: 650;
+  line-height: 1.35;
+  text-align: center;
+}
+
+@media (max-width: 979px) {
+  .boss-body {
+    flex: none;
+    min-height: auto;
+  }
+
+  .boss-line {
+    white-space: normal;
+    font-size: 16px;
+    line-height: 1.35;
+  }
+
+  .boss-name {
+    font-size: 18px;
+  }
+}
+
 .boss-act {
   min-height: 22px;
   padding: 4px 2px;
@@ -521,6 +552,13 @@ select {
     inset 0 1px 0 rgba(255, 255, 255, 0.28),
     0 2px 0 rgba(0, 0, 0, 0.35);
   cursor: pointer;
+}
+
+@media (max-width: 979px) {
+  .boss-act {
+    min-height: 40px;
+    font-size: 15px;
+  }
 }
 
 @media (min-width: 980px) {

@@ -110,6 +110,7 @@ function BossCard({
 }) {
   const [burstKey, setBurstKey] = useState(0);
   const [killKey, setKillKey] = useState(0);
+  const [pending, setPending] = useState<null | "killed" | "not_spawned">(null);
   const prevRemain = useRef<number | null>(null);
   const armed = useRef(false);
   const lastSpawnAt = useRef(boss.nextSpawnAt);
@@ -162,6 +163,23 @@ function BossCard({
     const t = window.setTimeout(() => setKillKey(0), 900);
     return () => window.clearTimeout(t);
   }, [killKey]);
+
+  useEffect(() => {
+    if (!pending) return;
+    const t = window.setTimeout(() => setPending(null), 8000);
+    return () => window.clearTimeout(t);
+  }, [pending]);
+
+  function confirmPending() {
+    if (!pending || busy) return;
+    const kind = pending;
+    setPending(null);
+    if (kind === "killed") {
+      setKillKey((key) => key + 1);
+      if (soundOn) void playBossKillSound();
+    }
+    onVote(boss.id, kind);
+  }
 
   const markTitle = lastMarkTitle(boss);
   const hasDrops = Boolean(boss.hasDropsImage || boss.dropsImage || boss.dropsNote);
@@ -250,26 +268,49 @@ function BossCard({
 
       {member && (
         <div className="boss-acts">
-          <button
-            type="button"
-            className="boss-act boss-act-kill"
-            disabled={busy}
-            onClick={() => {
-              setKillKey((key) => key + 1);
-              if (soundOn) void playBossKillSound();
-              onVote(boss.id, "killed");
-            }}
-          >
-            已击杀
-          </button>
-          <button
-            type="button"
-            className="boss-act boss-act-miss"
-            disabled={busy}
-            onClick={() => onVote(boss.id, "not_spawned")}
-          >
-            未刷新
-          </button>
+          {pending ? (
+            <>
+              <p className="boss-confirm-note">
+                确认把「{boss.name}」记为
+                {pending === "killed" ? "已击杀" : "未刷新"}？
+              </p>
+              <button
+                type="button"
+                className="boss-act boss-act-confirm"
+                disabled={busy}
+                onClick={confirmPending}
+              >
+                确认
+              </button>
+              <button
+                type="button"
+                className="boss-act boss-act-cancel"
+                disabled={busy}
+                onClick={() => setPending(null)}
+              >
+                取消
+              </button>
+            </>
+          ) : (
+            <>
+              <button
+                type="button"
+                className="boss-act boss-act-kill"
+                disabled={busy}
+                onClick={() => setPending("killed")}
+              >
+                已击杀
+              </button>
+              <button
+                type="button"
+                className="boss-act boss-act-miss"
+                disabled={busy}
+                onClick={() => setPending("not_spawned")}
+              >
+                未刷新
+              </button>
+            </>
+          )}
         </div>
       )}
     </article>
@@ -595,7 +636,6 @@ export function BossTimerPanel({
             display: "grid",
             width: "100%",
             gap: 10,
-            gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
           }}
         >
           {!room && (
