@@ -263,7 +263,7 @@ function BossCard({
 }
 
 function isTerminalVoteLog(message: string) {
-  return /成功生效|已生效（|已生效，|超时未通过|反对「|管理员维护|投票失败/.test(
+  return /成功生效|已生效（|已生效，|超时未通过|反对「|管理员维护|投票失败|自动记为未刷新/.test(
     message,
   );
 }
@@ -565,9 +565,8 @@ export function BossTimerPanel({
           </div>
         </header>
 
-        <p className="relative z-10 mb-3 text-xs text-[var(--text-muted)]">
-          点「已击杀」或「未刷新」开始投票。达到 {room?.voteNeed ?? 3}{" "}
-          人立刻生效；不够人数时 10 秒内没人点另一项（反对）也会生效。卡片会记下投票的人；管理员改时间记为管理员维护。
+        <p className="relative z-10 mb-3 text-sm leading-relaxed text-[#f6edd4]">
+          BOSS 表靠大家一起维护。击杀了就点「已击杀」，确定没刷新就点「未刷新」。未刷新不点的话，过一段时间会自动标成未刷新。不要乱点。
         </p>
 
         {error && (
@@ -582,7 +581,7 @@ export function BossTimerPanel({
             display: "grid",
             width: "100%",
             gap: 10,
-            gridTemplateColumns: "repeat(4, minmax(0, 1fr))",
+            gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
           }}
         >
           {!room && (

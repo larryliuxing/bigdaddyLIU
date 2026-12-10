@@ -89,16 +89,53 @@ export function planTimerFromOcrKill(
   };
 }
 
-/** Member 「已击杀 / 未刷新」: start a new countdown from now + interval. */
+/**
+ * Member clicks.
+ * 已击杀: next spawn is the click time plus the interval.
+ * 未刷新: next spawn is the time this boss was already due, plus the interval.
+ * A missing due time falls back to the click time.
+ */
 export function computeTimerFromNow(
   intervalHours: number,
   kind: "killed" | "not_spawned",
   nowMs: number = Date.now(),
+  scheduledSpawnAtIso: string | null = null,
 ) {
   const intervalMs = Math.max(0, intervalHours) * 60 * 60 * 1000;
-  const nextSpawnAt = new Date(nowMs + intervalMs).toISOString();
   if (kind === "killed") {
-    return { lastKillAt: new Date(nowMs).toISOString(), nextSpawnAt };
+    return {
+      lastKillAt: new Date(nowMs).toISOString(),
+      nextSpawnAt: new Date(nowMs + intervalMs).toISOString(),
+    };
   }
-  return { nextSpawnAt };
+  const scheduled = scheduledSpawnAtIso
+    ? new Date(scheduledSpawnAtIso).getTime()
+    : Number.NaN;
+  const base = Number.isNaN(scheduled) ? nowMs : scheduled;
+  return { nextSpawnAt: new Date(base + intervalMs).toISOString() };
+}
+
+/**
+ * Countdown ended and nobody clicked within the grace window.
+ * Returns the next due time, catching up whole intervals if several
+ * windows were missed. Null when it is still inside the grace window.
+ */
+export function advanceMissedSpawn(
+  scheduledSpawnAtIso: string,
+  intervalHours: number,
+  graceMinutes: number,
+  nowMs: number,
+) {
+  const start = new Date(scheduledSpawnAtIso).getTime();
+  const intervalMs = intervalHours * 60 * 60 * 1000;
+  if (Number.isNaN(start) || !(intervalMs > 0)) return null;
+  const graceMs = Math.max(0, graceMinutes) * 60 * 1000;
+  if (nowMs < start + graceMs) return null;
+  let next = start + intervalMs;
+  let steps = 1;
+  while (nowMs >= next + graceMs && steps < 64) {
+    next += intervalMs;
+    steps += 1;
+  }
+  return new Date(next).toISOString();
 }

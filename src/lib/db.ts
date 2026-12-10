@@ -30,7 +30,7 @@ import {
   DEFAULT_AUCTION_TAX_RATE,
   normalizeAuctionTaxRate,
 } from "./auction/tax";
-import { computeTimerFromNow } from "./boss/timer";
+import { advanceMissedSpawn, computeTimerFromNow } from "./boss/timer";
 import {
   isPinkAuction,
   isParticipantOnlyAuction,
@@ -274,6 +274,7 @@ export function ensureDb(): Database.Database {
       color TEXT NOT NULL DEFAULT '#c084fc',
       spawn_rate INTEGER NOT NULL DEFAULT 50,
       interval_hours REAL NOT NULL DEFAULT 6,
+      miss_grace_minutes INTEGER NOT NULL DEFAULT 10,
       last_kill_at TEXT,
       next_spawn_at TEXT,
       drops_note TEXT,
@@ -415,6 +416,13 @@ function seedIfEmpty(database: Database.Database) {
   ensureColumn(database, "bosses", "drops_image", "TEXT");
   ensureColumn(
     database,
+    "bosses",
+    "miss_grace_minutes",
+    "INTEGER NOT NULL DEFAULT 10",
+  );
+  migrateBossMissGraceOnce(database);
+  ensureColumn(
+    database,
     "boss_vote_rounds",
     "source",
     "TEXT NOT NULL DEFAULT 'vote'",
@@ -499,6 +507,30 @@ function migrateLegacyPinkToSpecialOnce(database: Database.Database) {
        ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
     )
     .run("migrate_pink_to_special_pink_v1", new Date().toISOString());
+}
+
+/** Existing bosses start at 10 minutes. Three named bosses keep a longer wait. */
+function migrateBossMissGraceOnce(database: Database.Database) {
+  const done = database
+    .prepare(`SELECT value FROM app_meta WHERE key = ?`)
+    .get("migrate_boss_miss_grace_v1") as { value: string } | undefined;
+  if (done) return;
+  database
+    .prepare(
+      `UPDATE bosses SET miss_grace_minutes = 30 WHERE name IN ('猛龙兽', '核心基座')`,
+    )
+    .run();
+  database
+    .prepare(
+      `UPDATE bosses SET miss_grace_minutes = 90 WHERE name = '奥尔芬'`,
+    )
+    .run();
+  database
+    .prepare(
+      `INSERT INTO app_meta (key, value) VALUES (?, ?)
+       ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+    )
+    .run("migrate_boss_miss_grace_v1", new Date().toISOString());
 }
 
 function migrateHasImageFlagsOnce(database: Database.Database) {
@@ -3969,6 +4001,7 @@ type BossRow = {
   color: string;
   spawn_rate: number;
   interval_hours: number;
+  miss_grace_minutes?: number;
   last_kill_at: string | null;
   next_spawn_at: string | null;
   drops_note: string | null;
@@ -4119,6 +4152,7 @@ function toBoss(
     color: row.color,
     spawnRate: row.spawn_rate,
     intervalHours: row.interval_hours,
+    missGraceMinutes: row.miss_grace_minutes ?? 10,
     lastKillAt: row.last_kill_at,
     nextSpawnAt: row.next_spawn_at,
     dropsNote: row.drops_note,
@@ -4165,7 +4199,7 @@ function getLastMarkForBoss(bossId: number): import("./types").BossLastMark | nu
 }
 
 const BOSS_LITE_SELECT = `
-  id, name, color, spawn_rate, interval_hours, last_kill_at, next_spawn_at,
+  id, name, color, spawn_rate, interval_hours, miss_grace_minutes, last_kill_at, next_spawn_at,
   drops_note, NULL as drops_image,
   CASE WHEN drops_image IS NOT NULL AND drops_image != '' THEN 1 ELSE 0 END as has_drops_image,
   sort_order, enabled
@@ -4176,6 +4210,7 @@ export function listBosses(
   opts?: { includeImages?: boolean },
 ) {
   expireOpenRounds();
+  autoMarkMissedSpawns();
   const includeImages = opts?.includeImages === true;
   const select = includeImages ? "*" : BOSS_LITE_SELECT;
   const rows = ensureDb()
@@ -4200,6 +4235,7 @@ export function createBoss(input: {
   color?: string;
   spawnRate?: number;
   intervalHours?: number;
+  missGraceMinutes?: number;
   dropsNote?: string;
   dropsImage?: string | null;
 }) {
@@ -4208,14 +4244,15 @@ export function createBoss(input: {
     .get() as { m: number };
   const result = ensureDb()
     .prepare(
-      `INSERT INTO bosses (name, color, spawn_rate, interval_hours, drops_note, drops_image, sort_order)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO bosses (name, color, spawn_rate, interval_hours, miss_grace_minutes, drops_note, drops_image, sort_order)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .run(
       input.name.trim(),
       input.color || "#c084fc",
       input.spawnRate ?? 50,
       input.intervalHours ?? 6,
+      normalizeMissGrace(input.missGraceMinutes),
       input.dropsNote ?? null,
       input.dropsImage ?? null,
       maxOrder.m + 1,
@@ -4230,6 +4267,7 @@ export function updateBoss(
     color: string;
     spawnRate: number;
     intervalHours: number;
+    missGraceMinutes: number;
     dropsNote: string | null;
     dropsImage: string | null;
     enabled: boolean;
@@ -4252,6 +4290,7 @@ export function updateBoss(
     .prepare(
       `UPDATE bosses SET
          name = ?, color = ?, spawn_rate = ?, interval_hours = ?,
+         miss_grace_minutes = ?,
          drops_note = ?, drops_image = ?, enabled = ?, last_kill_at = ?, next_spawn_at = ?
        WHERE id = ?`,
     )
@@ -4260,6 +4299,9 @@ export function updateBoss(
       data.color ?? current.color,
       data.spawnRate ?? current.spawn_rate,
       data.intervalHours ?? current.interval_hours,
+      data.missGraceMinutes === undefined
+        ? (current.miss_grace_minutes ?? 10)
+        : normalizeMissGrace(data.missGraceMinutes),
       data.dropsNote === undefined ? current.drops_note : data.dropsNote,
       data.dropsImage === undefined
         ? current.drops_image
@@ -4310,21 +4352,115 @@ export function deleteBoss(id: number) {
   return result.changes > 0;
 }
 
+function normalizeMissGrace(value: number | undefined) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return 10;
+  return Math.min(10080, Math.max(1, Math.round(n)));
+}
+
+const AUTO_MISS_NAME = "自动记录未刷新";
+let autoMissGuard = false;
+
+function formatBossClock(iso: string) {
+  return new Date(iso).toLocaleString("zh-CN", {
+    timeZone: "Asia/Shanghai",
+    month: "numeric",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  });
+}
+
+/** Past the grace window with no click: mark 未刷新 from the due time. */
+function autoMarkMissedSpawns(database: Database.Database = ensureDb()) {
+  if (autoMissGuard) return;
+  autoMissGuard = true;
+  try {
+    const nowMs = Date.now();
+    const rows = database
+      .prepare(
+        `SELECT id, name, interval_hours, next_spawn_at, miss_grace_minutes
+         FROM bosses
+         WHERE enabled = 1 AND next_spawn_at IS NOT NULL`,
+      )
+      .all() as Array<{
+      id: number;
+      name: string;
+      interval_hours: number;
+      next_spawn_at: string;
+      miss_grace_minutes: number | null;
+    }>;
+    const openRound = database.prepare(
+      `SELECT id FROM boss_vote_rounds
+       WHERE boss_id = ? AND status = 'open' LIMIT 1`,
+    );
+    for (const row of rows) {
+      if (openRound.get(row.id)) continue;
+      const grace = row.miss_grace_minutes ?? 10;
+      const nextIso = advanceMissedSpawn(
+        row.next_spawn_at,
+        row.interval_hours,
+        grace,
+        nowMs,
+      );
+      if (!nextIso || nextIso === row.next_spawn_at) continue;
+      const nowIso = new Date(nowMs).toISOString();
+      const marked = database.transaction(() => {
+        if (openRound.get(row.id)) return false;
+        const updated = database
+          .prepare(
+            `UPDATE bosses SET next_spawn_at = ?
+             WHERE id = ? AND next_spawn_at = ? AND enabled = 1`,
+          )
+          .run(nextIso, row.id, row.next_spawn_at);
+        if (updated.changes < 1) return false;
+        const round = database
+          .prepare(
+            `INSERT INTO boss_vote_rounds
+               (boss_id, vote_type, status, started_at, expires_at, resolved_at, source)
+             VALUES (?, 'not_spawned', 'passed', ?, ?, ?, 'vote')`,
+          )
+          .run(row.id, nowIso, nowIso, nowIso);
+        database
+          .prepare(
+            `INSERT INTO boss_votes
+               (round_id, boss_id, vote_type, member_id, member_name, created_at)
+             VALUES (?, ?, 'not_spawned', 0, ?, ?)`,
+          )
+          .run(Number(round.lastInsertRowid), row.id, AUTO_MISS_NAME, nowIso);
+        return true;
+      })();
+      if (!marked) continue;
+      addBossChatSystem(
+        `「${row.name}」倒计时结束后 ${grace} 分钟无人点击，已自动记为未刷新，下次 ${formatBossClock(nextIso)}（${AUTO_MISS_NAME}）`,
+      );
+    }
+  } finally {
+    autoMissGuard = false;
+  }
+}
+
 function applyPassedVote(bossId: number, voteType: "killed" | "not_spawned") {
   const boss = getBossById(bossId);
   if (!boss) return;
-  const computed = computeTimerFromNow(boss.intervalHours, voteType);
-
   if (voteType === "killed") {
+    const computed = computeTimerFromNow(boss.intervalHours, "killed");
     updateBoss(bossId, {
       lastKillAt: computed.lastKillAt ?? null,
       nextSpawnAt: computed.nextSpawnAt,
     });
-  } else {
-    updateBoss(bossId, {
-      nextSpawnAt: computed.nextSpawnAt,
-    });
+    return;
   }
+  const computed = computeTimerFromNow(
+    boss.intervalHours,
+    "not_spawned",
+    Date.now(),
+    boss.nextSpawnAt,
+  );
+  updateBoss(bossId, {
+    nextSpawnAt: computed.nextSpawnAt,
+  });
 }
 
 export function castBossVote(input: {

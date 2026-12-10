@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { Boss } from "@/lib/types";
 import {
@@ -73,6 +73,7 @@ type BossForm = {
   color: string;
   spawnRate: number;
   intervalHours: number;
+  missGraceMinutes: number;
   dropsNote: string;
   dropsImage: string | null;
 };
@@ -82,6 +83,7 @@ const emptyForm = (): BossForm => ({
   color: "#c084fc",
   spawnRate: 50,
   intervalHours: 6,
+  missGraceMinutes: 10,
   dropsNote: "",
   dropsImage: null,
 });
@@ -92,9 +94,17 @@ function bossToForm(boss: Boss): BossForm {
     color: normalizeBossColor(boss.color),
     spawnRate: boss.spawnRate,
     intervalHours: boss.intervalHours,
+    missGraceMinutes: boss.missGraceMinutes ?? 10,
     dropsNote: boss.dropsNote || "",
     dropsImage: boss.dropsImage,
   };
+}
+
+function graceLabel(minutes: number) {
+  if (minutes === 30) return "30 分钟（半小时）";
+  if (minutes === 90) return "90 分钟（一个半小时）";
+  if (minutes > 0 && minutes % 60 === 0) return `${minutes} 分钟（${minutes / 60} 小时）`;
+  return `${minutes} 分钟`;
 }
 
 function hasDropsPreview(boss: Boss) {
@@ -110,6 +120,7 @@ export function AdminBossPanel({
 }) {
   const router = useRouter();
   const [bosses, setBosses] = useState<Boss[]>(initialBosses);
+  const [bossQuery, setBossQuery] = useState("");
   const [listLoading, setListLoading] = useState(initialBosses.length === 0);
   const [voteNeed, setVoteNeed] = useState(3);
   const [voteNeedBusy, setVoteNeedBusy] = useState(false);
@@ -117,6 +128,13 @@ export function AdminBossPanel({
   const [message, setMessage] = useState("");
   const [form, setForm] = useState<BossForm>(emptyForm);
   const [editingId, setEditingId] = useState<number | null>(null);
+  const shownBosses = useMemo(() => {
+    const q = bossQuery.trim().toLowerCase();
+    if (!q) return bosses;
+    return bosses.filter(
+      (boss) => boss.name.toLowerCase().includes(q) || boss.id === editingId,
+    );
+  }, [bosses, bossQuery, editingId]);
   const [editForm, setEditForm] = useState<BossForm>(emptyForm);
   const [editImageLoading, setEditImageLoading] = useState(false);
   /** When false, save must omit dropsImage so we don't wipe the stored blob. */
@@ -424,6 +442,7 @@ export function AdminBossPanel({
       color: normalizeBossColor(editForm.color),
       spawnRate: editForm.spawnRate,
       intervalHours: editForm.intervalHours,
+      missGraceMinutes: editForm.missGraceMinutes,
       dropsNote: editForm.dropsNote || null,
     };
     if (editDropsReady) {
@@ -546,7 +565,7 @@ export function AdminBossPanel({
         </header>
 
         <p className="mb-4 text-xs leading-relaxed text-[var(--text-muted)]">
-          固有属性：名称、刷新概率、刷新间隔、掉落说明。盟员投票达到设定人数会立刻生效；不够人数时 10 秒内没人点另一项（反对）也会生效。后台改时间会记为管理员维护。
+          固有属性：名称、刷新概率、刷新间隔、无人点击后自动记为未刷新的分钟数、掉落说明。盟员投票达到设定人数会立刻生效；不够人数时 10 秒内没人点另一项（反对）也会生效。后台改时间会记为管理员维护。
         </p>
 
         {message && <p className="mb-3 text-sm text-emerald-400">{message}</p>}
@@ -658,6 +677,28 @@ export function AdminBossPanel({
             </label>
             <label className="block space-y-1.5 sm:col-span-2">
               <span className="text-xs text-[var(--text-muted)]">
+                无人点击自动未刷新（分钟）
+              </span>
+              <input
+                className="field"
+                type="number"
+                min={1}
+                max={10080}
+                step={1}
+                value={form.missGraceMinutes}
+                onChange={(e) =>
+                  setForm((f) => ({
+                    ...f,
+                    missGraceMinutes: Number(e.target.value),
+                  }))
+                }
+              />
+              <span className="block text-[11px] text-[var(--text-muted)]">
+                倒计时结束后这么多分钟内没人点，就按原定刷新时间自动记为未刷新。已有 BOSS 默认 10 分钟。
+              </span>
+            </label>
+            <label className="block space-y-1.5 sm:col-span-2">
+              <span className="text-xs text-[var(--text-muted)]">
                 掉落说明（文字，可选）
               </span>
               <input
@@ -694,10 +735,24 @@ export function AdminBossPanel({
         </section>
 
         <section className="mt-5 overflow-hidden rounded-2xl border border-[var(--border-soft)] bg-[rgba(18,22,34,0.95)]">
-          <div className="border-b border-[var(--border-soft)] px-4 py-3 text-sm text-[var(--text-muted)]">
-            已配置（{bosses.length}）
-            {listLoading ? " · 加载中…" : ""}
-            {previewLoading ? " · 加载掉落…" : ""}
+          <div className="border-b border-[var(--border-soft)] px-4 py-3">
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+              <p className="text-sm text-[var(--text-muted)]">
+                已配置（
+                {bossQuery.trim()
+                  ? `${shownBosses.length} / ${bosses.length}`
+                  : bosses.length}
+                ）
+                {listLoading ? " · 加载中…" : ""}
+                {previewLoading ? " · 加载掉落…" : ""}
+              </p>
+              <input
+                className="field !py-2 text-sm sm:max-w-xs"
+                value={bossQuery}
+                placeholder="搜索 BOSS 名称"
+                onChange={(e) => setBossQuery(e.target.value)}
+              />
+            </div>
           </div>
           <ul className="divide-y divide-[var(--border-soft)]">
             {listLoading && bosses.length === 0 && (
@@ -710,7 +765,12 @@ export function AdminBossPanel({
                 尚未添加 BOSS
               </li>
             )}
-            {bosses.map((boss) => {
+            {!listLoading && bosses.length > 0 && shownBosses.length === 0 && (
+              <li className="px-4 py-6 text-sm text-[var(--text-muted)]">
+                没有名字里带「{bossQuery.trim()}」的 BOSS
+              </li>
+            )}
+            {shownBosses.map((boss) => {
               const editing = editingId === boss.id;
               const draft = timerDrafts[boss.id] || draftFromBoss(boss);
               return (
@@ -721,8 +781,9 @@ export function AdminBossPanel({
                         {boss.name}
                       </p>
                       <p className="mt-0.5 text-xs text-[var(--text-muted)]">
-                        刷新概率 {boss.spawnRate}% · 间隔 {boss.intervalHours}h
-                        · {boss.enabled ? "启用" : "停用"}
+                        刷新概率 {boss.spawnRate}% · 间隔 {boss.intervalHours}h ·
+                        自动未刷新 {graceLabel(boss.missGraceMinutes ?? 10)} ·{" "}
+                        {boss.enabled ? "启用" : "停用"}
                       </p>
                       <p className="mt-0.5 text-xs text-[var(--text-muted)]">
                         击杀 {formatBeijingDateTime(boss.lastKillAt)} · 下次刷新{" "}
@@ -987,6 +1048,28 @@ export function AdminBossPanel({
                             }))
                           }
                         />
+                      </label>
+                      <label className="block space-y-1.5 sm:col-span-2">
+                        <span className="text-xs text-[var(--text-muted)]">
+                          无人点击自动未刷新（分钟）
+                        </span>
+                        <input
+                          className="field"
+                          type="number"
+                          min={1}
+                          max={10080}
+                          step={1}
+                          value={editForm.missGraceMinutes}
+                          onChange={(e) =>
+                            setEditForm((f) => ({
+                              ...f,
+                              missGraceMinutes: Number(e.target.value),
+                            }))
+                          }
+                        />
+                        <span className="block text-[11px] text-[var(--text-muted)]">
+                          倒计时结束后这么多分钟没人点已击杀或未刷新，就按原定刷新时间自动进入下一轮。
+                        </span>
                       </label>
                       <label className="block space-y-1.5 sm:col-span-2">
                         <span className="text-xs text-[var(--text-muted)]">

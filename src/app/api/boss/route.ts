@@ -73,9 +73,11 @@ export async function POST(request: Request) {
       body?.intervalHours !== undefined && body?.intervalHours !== null
         ? Number(body.intervalHours)
         : undefined;
+    const missGraceMinutes = readMissGrace(body?.missGraceMinutes);
     if (
       (spawnRate !== undefined && Number.isNaN(spawnRate)) ||
-      (intervalHours !== undefined && Number.isNaN(intervalHours))
+      (intervalHours !== undefined && Number.isNaN(intervalHours)) ||
+      missGraceMinutes === "invalid"
     ) {
       return NextResponse.json({ error: "数值无效" }, { status: 400 });
     }
@@ -85,6 +87,8 @@ export async function POST(request: Request) {
       color: body?.color,
       spawnRate,
       intervalHours,
+      missGraceMinutes:
+        missGraceMinutes === "absent" ? undefined : missGraceMinutes,
       dropsNote: body?.dropsNote,
       dropsImage:
         typeof body?.dropsImage === "string" ? body.dropsImage : null,
@@ -144,6 +148,13 @@ export async function PATCH(request: Request) {
           body?.intervalHours !== undefined
             ? Number(body.intervalHours)
             : undefined,
+        missGraceMinutes: (() => {
+          const grace = readMissGrace(body?.missGraceMinutes);
+          if (grace === "invalid") {
+            throw new Error("grace");
+          }
+          return grace === "absent" ? undefined : grace;
+        })(),
         dropsNote: body?.dropsNote,
         dropsImage:
           body?.dropsImage === undefined
@@ -165,9 +176,25 @@ export async function PATCH(request: Request) {
       room: getBossRoomState({ includeImages: false }),
       allBosses: listBosses(true, { includeImages: false }),
     });
-  } catch {
-    return NextResponse.json({ error: "更新失败（名称可能重复）" }, { status: 400 });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "";
+    return NextResponse.json(
+      {
+        error:
+          message === "grace"
+            ? "自动未刷新分钟数须为 1～10080"
+            : "更新失败（名称可能重复）",
+      },
+      { status: 400 },
+    );
   }
+}
+
+function readMissGrace(value: unknown): number | "absent" | "invalid" {
+  if (value === undefined || value === null || value === "") return "absent";
+  const n = Number(value);
+  if (!Number.isFinite(n) || n < 1 || n > 10080) return "invalid";
+  return Math.round(n);
 }
 
 export async function DELETE(request: Request) {
