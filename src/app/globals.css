@@ -97,6 +97,14 @@ select {
 .boss-grid > article {
   min-width: 0;
   max-width: 100%;
+  aspect-ratio: 1 / 1;
+  height: auto;
+}
+
+@media (max-width: 719px) {
+  .boss-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
 }
 
 .boss-grid > .boss-grid-span {
@@ -375,14 +383,46 @@ select {
 }
 
 .boss-name {
-  font-size: 15px;
+  font-size: clamp(16px, 1.7vw, 26px);
   line-height: 1.2;
 }
 
-@media (min-width: 980px) {
-  .boss-name {
-    font-size: 26px;
-  }
+.boss-body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 0;
+}
+
+.boss-remain-k {
+  color: #a89878;
+  font-size: clamp(11px, 0.9vw, 14px);
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  line-height: 1;
+}
+
+.boss-when {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 6px;
+  margin: 2px 0 0;
+  color: #f6edd4;
+  font-size: clamp(14px, 1.55vw, 22px);
+  font-weight: 650;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.boss-when-k {
+  color: #a89878;
+  font-size: 0.72em;
+  font-weight: 600;
+  letter-spacing: 0.12em;
 }
 
 .boss-rarity {
@@ -421,11 +461,12 @@ select {
 .boss-fact {
   display: flex;
   align-items: baseline;
+  justify-content: center;
   gap: 4px;
   min-width: 0;
-  margin-top: 2px;
+  margin-top: 4px;
   color: #cfc6b4;
-  font-size: 11px;
+  font-size: clamp(11px, 0.9vw, 13px);
   font-weight: 500;
   line-height: 1.2;
 }
@@ -444,18 +485,12 @@ select {
   white-space: nowrap;
 }
 
-@media (max-width: 979px) {
-  .boss-fact-date {
-    display: none;
-  }
-}
-
 .boss-tile .boss-countdown {
   animation: none;
   color: #f0d78c;
   white-space: nowrap;
-  margin-top: 8px;
-  font-size: 18px;
+  margin: 0;
+  font-size: clamp(20px, 2.5vw, 40px);
   text-shadow: 0 0 10px rgba(227, 197, 106, 0.28);
 }
 
@@ -474,20 +509,12 @@ select {
   text-shadow: none;
 }
 
-@media (min-width: 980px) {
-  .boss-tile .boss-countdown {
-    margin-top: 12px;
-    margin-bottom: 4px;
-    font-size: 32px;
-  }
-}
-
 .boss-acts {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 6px;
-  margin-top: 4px;
-  padding-top: 0;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 10px;
 }
 
 .boss-act {
@@ -510,9 +537,22 @@ select {
 }
 
 @media (min-width: 980px) {
+  .boss-rarity {
+    min-width: 20px;
+    height: 18px;
+    font-size: 11px;
+  }
+
+  .boss-drop {
+    height: 20px;
+    padding: 0 7px;
+    font-size: 11px;
+    line-height: 18px;
+  }
+
   .boss-act {
-    min-height: 30px;
-    font-size: 12px;
+    min-height: 36px;
+    font-size: 14px;
   }
 }
 

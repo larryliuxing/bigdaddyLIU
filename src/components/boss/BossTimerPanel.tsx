@@ -43,29 +43,26 @@ function formatTrackerRemain(remain: number | null, ready: boolean) {
   const hours = Math.floor(remain / 3600);
   const minutes = Math.floor((remain % 3600) / 60);
   const seconds = remain % 60;
-  if (hours > 0) return `${hours}时 ${minutes}分`;
+  if (hours > 0) return `${hours}小时${minutes}分`;
   if (minutes > 0) return `${minutes}分钟`;
   return `${seconds}秒`;
 }
 
-function formatNextStamp(iso: string | null) {
-  if (!iso) return { date: "", time: "未设置" };
+function formatSpawnWhen(iso: string | null) {
+  if (!iso) return "时间未设置";
   const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return { date: "", time: "未设置" };
+  if (Number.isNaN(d.getTime())) return "时间未设置";
   const parts = new Intl.DateTimeFormat("en-GB", {
     timeZone: "Asia/Shanghai",
-    month: "2-digit",
-    day: "2-digit",
+    month: "numeric",
+    day: "numeric",
     hour: "2-digit",
     minute: "2-digit",
     hour12: false,
   }).formatToParts(d);
   const pick = (type: Intl.DateTimeFormatPartTypes) =>
     parts.find((part) => part.type === type)?.value ?? "";
-  return {
-    date: `${pick("month")}/${pick("day")}`,
-    time: `${pick("hour")}:${pick("minute")}`,
-  };
+  return `${pick("month")}月${pick("day")}日 ${pick("hour")}:${pick("minute")}`;
 }
 
 function clickerLine(boss: Boss) {
@@ -163,12 +160,12 @@ function BossCard({
   const isReady = remain === 0 && Boolean(boss.nextSpawnAt);
   const isUrgent = remain != null && remain > 0 && remain <= URGENT_SECONDS;
   const tag = bossTag(boss.color, boss.spawnRate);
-  const nextStamp = formatNextStamp(boss.nextSpawnAt);
+  const spawnWhen = formatSpawnWhen(boss.nextSpawnAt);
   const clickers = clickerLine(boss);
 
   return (
     <article
-      className={`boss-card boss-tile boss-tier-${tag.tier} flex h-full min-w-0 flex-col ${isReady ? "is-ready" : ""} ${isUrgent ? "is-urgent" : ""}`}
+      className={`boss-card boss-tile boss-tier-${tag.tier} flex min-w-0 flex-col ${isReady ? "is-ready" : ""} ${isUrgent ? "is-urgent" : ""}`}
       style={{ ["--boss-fx" as string]: tag.color }}
       title={[
         `最后击杀 ${formatBeijingDateTime(boss.lastKillAt)}`,
@@ -220,19 +217,18 @@ function BossCard({
         </button>
       </div>
 
-      <p className="boss-countdown mt-1 text-center font-semibold leading-none tracking-wide">
-        {formatTrackerRemain(remain, isReady)}
-      </p>
-
-      <p className="boss-fact">
-        <span className="boss-fact-k">下次</span>
-        <span className="boss-fact-v">
-          {nextStamp.date ? (
-            <span className="boss-fact-date">{nextStamp.date} </span>
-          ) : null}
-          {nextStamp.time}
-        </span>
-      </p>
+      <div className="boss-body">
+        {remain != null && !isReady && (
+          <span className="boss-remain-k">还剩</span>
+        )}
+        <p className="boss-countdown text-center font-semibold leading-none tracking-wide">
+          {formatTrackerRemain(remain, isReady)}
+        </p>
+        <p className="boss-when">
+          <span className="boss-when-v">{spawnWhen}</span>
+          <span className="boss-when-k">刷新</span>
+        </p>
+      </div>
       <p className="boss-fact" title={markTitle || clickers.v}>
         <span className="boss-fact-k">{clickers.k}</span>
         <span className="boss-fact-v">{clickers.v}</span>
