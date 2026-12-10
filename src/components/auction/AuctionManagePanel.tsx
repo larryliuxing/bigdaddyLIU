@@ -23,7 +23,7 @@ import {
   auctionItemStatusLabel,
 } from "@/lib/auction/client";
 import { AddAuctionItemForm } from "./AddAuctionItemForm";
-import { isOrdinaryPinkAuction, isPinkAuction } from "@/lib/auction/pink";
+import { isPinkAuction } from "@/lib/auction/pink";
 import { DividendReportView } from "./DividendReportView";
 import {
   AuctionItemLightbox,
@@ -95,7 +95,7 @@ export function AuctionManagePanel({
   const [viewer, setViewer] = useState<AuctionItemViewerPayload | null>(null);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [editName, setEditName] = useState("");
-  const [editQuality, setEditQuality] = useState<AuctionItem["quality"]>("green");
+  const [editQuality, setEditQuality] = useState<AuctionItem["quality"]>("purple");
   const [editStartPrice, setEditStartPrice] = useState(5);
   const [editBidIncrement, setEditBidIncrement] = useState(5);
   const [editBidMin, setEditBidMin] = useState(10);
@@ -1080,9 +1080,6 @@ export function AuctionManagePanel({
                                 </>
                               )}
                               <span className="text-xs text-[var(--text-muted)]">
-                                {isOrdinaryPinkAuction(item.quality)
-                                  ? "仅参与者 · "
-                                  : ""}
                                 {auctionItemStatusLabel(item.status)}
                                 {item.soldPrice != null
                                   ? ` · 成交 ¥${item.soldPrice}`
@@ -1096,8 +1093,7 @@ export function AuctionManagePanel({
                                   clickable={canEdit}
                                   onClick={() => beginEditItem(item)}
                                 >
-                                  {isPinkAuction(item.quality) ||
-                                  isOrdinaryPinkAuction(item.quality)
+                                  {isPinkAuction(item.quality)
                                     ? `参与者 ${item.dividendMemberIds.length} 人`
                                     : `分红 ${item.dividendMemberIds.length} 人`}
                                 </LotPriceChip>
@@ -1141,6 +1137,20 @@ export function AuctionManagePanel({
                             />
                           </label>
                           <div className="flex flex-wrap gap-2 sm:col-span-2">
+                            {!QUALITY_OPTIONS.some((opt) => opt.value === editQuality) && (
+                              <button
+                                type="button"
+                                className="flex items-center gap-1.5 rounded-lg border border-white/35 bg-[#2a3350] px-2 py-1 text-xs"
+                              >
+                                <span
+                                  className="h-2.5 w-2.5 rounded-full"
+                                  style={{
+                                    background: qualityMeta(editQuality).color,
+                                  }}
+                                />
+                                {qualityMeta(editQuality).label}
+                              </button>
+                            )}
                             {QUALITY_OPTIONS.map((opt) => {
                               const active = editQuality === opt.value;
                               return (
@@ -1234,8 +1244,7 @@ export function AuctionManagePanel({
                                   className={`rounded-lg px-3 py-1.5 text-xs ${editMemberTab === "members" ? "bg-[#2a3350] text-white" : "text-[var(--text-muted)]"}`}
                                   onClick={() => setEditMemberTab("members")}
                                 >
-                                  {isPinkAuction(editQuality) ||
-                                  isOrdinaryPinkAuction(editQuality)
+                                  {isPinkAuction(editQuality)
                                     ? `参与者名单 (${editRoster.length})`
                                     : `分红成员 (${editRoster.length})`}
                                 </button>
@@ -1308,8 +1317,7 @@ export function AuctionManagePanel({
                             </div>
                             <div className="rounded-xl border border-[var(--border-soft)] bg-[#121826] p-3">
                               <p className="mb-2 text-xs text-[var(--text-muted)]">
-                                {isPinkAuction(editQuality) ||
-                                isOrdinaryPinkAuction(editQuality)
+                                {isPinkAuction(editQuality)
                                   ? `已选参与者 (${editSelectedMembers.length})`
                                   : `已选分红 (${editSelectedMembers.length})`}
                               </p>

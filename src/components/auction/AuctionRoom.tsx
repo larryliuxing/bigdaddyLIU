@@ -23,7 +23,7 @@ import {
 } from "./AuctionItemImage";
 import { ItemPriceStatsLine } from "./ItemPriceStatsLine";
 import { ITEM_LAST_MINUTE_MS } from "@/lib/auction/itemClock";
-import { isOrdinaryPinkAuction, isPinkAuction, isParticipantOnlyAuction, ORDINARY_PINK_BID_DENIED } from "@/lib/auction/pink";
+import { isPinkAuction } from "@/lib/auction/pink";
 import {
   buildNowPlayingDanmaku,
   parseFanfareKind,
@@ -32,19 +32,6 @@ import {
 } from "@/lib/auction/bidFanfare";
 import { mergeAuctionRoom } from "@/lib/auction/mergeRoom";
 import { getSoundVolume } from "@/lib/sound/volume";
-
-function HourglassIcon() {
-  return (
-    <svg width="56" height="56" viewBox="0 0 24 24" fill="none" aria-hidden>
-      <path
-        d="M7 3h10M7 21h10M8 3c0 4 3 5.5 4 7s4 3 4 7M16 3c0 4-3 5.5-4 7s-4 3-4 7"
-        stroke="#8b93a7"
-        strokeWidth="1.6"
-        strokeLinecap="round"
-      />
-    </svg>
-  );
-}
 
 function itemStatusLabel(status: AuctionItem["status"]) {
   return auctionItemStatusLabel(status);
@@ -231,6 +218,8 @@ export function AuctionRoom({
   const waiting =
     !session || session.status === "draft" || session.status === "scheduled";
   const activeItems = room?.activeItems ?? [];
+  const previewItems = waiting ? (room?.items ?? []) : [];
+  const boardItems = live ? activeItems : previewItems;
 
   function draftValue(item: AuctionItem) {
     const min = isPinkAuction(item.quality)
@@ -500,18 +489,17 @@ export function AuctionRoom({
 
         <section className="relative z-10 space-y-3">
           {waiting && (
-            <div className="flex flex-col items-center justify-center rounded-2xl border border-[var(--border-soft)] bg-[rgba(18,22,34,0.95)] py-16 text-center">
-              <HourglassIcon />
-              <p className="mt-4 text-lg font-medium">暂无进行中的拍卖</p>
-              <p className="mt-2 max-w-sm text-sm text-[var(--text-muted)]">
-                请等待管理员开始拍卖，或查看历史记录
-                {session?.status === "scheduled" && session.scheduledStart
-                  ? `（预约 ${formatBeijingDateTime(session.scheduledStart)} 北京时间）`
-                  : ""}
+            <div className="rounded-2xl border border-[var(--border-soft)] bg-[rgba(18,22,34,0.95)] px-4 py-4">
+              <p className="text-lg font-medium">下一场尚未开拍</p>
+              <p className="mt-1 text-sm text-[var(--text-muted)]">
+                {session?.scheduledStart
+                  ? `预约 ${formatBeijingDateTime(session.scheduledStart)} 北京时间。`
+                  : "开始时间未定。"}
+                拍品可以先看，开拍后才能出价。
               </p>
-              {(room?.items?.length ?? 0) > 0 && (
-                <p className="mt-3 text-xs text-[var(--text-muted)]">
-                  本场已备拍品 {room!.items.length} 件，开拍后将同时竞拍
+              {previewItems.length === 0 && (
+                <p className="mt-3 text-sm text-[var(--text-muted)]">
+                  本场还没有上架拍品
                 </p>
               )}
             </div>
@@ -523,8 +511,7 @@ export function AuctionRoom({
             </div>
           )}
 
-          {live &&
-            activeItems.map((item) => {
+          {boardItems.map((item) => {
               const q = qualityMeta(item.quality);
               const min = room?.minNextBids?.[item.id] ?? item.startPrice;
               const isMine =
@@ -565,19 +552,15 @@ export function AuctionRoom({
                           </h3>
                           <p className="mt-1 text-xs text-[var(--text-muted)]">
                             {isPinkAuction(item.quality)
-                              ? `特殊粉色限价 ¥${item.bidMin ?? item.startPrice}～¥${item.bidMax ?? "-"} · 仅参与者可出价`
-                              : isOrdinaryPinkAuction(item.quality)
-                                ? `普通粉色 · 起拍 ¥${item.startPrice} · 加价 ¥${item.bidIncrement} · 仅参与者可出价`
-                                : `起拍 ¥${item.startPrice} · 加价 ¥${item.bidIncrement}`}
+                              ? `特殊粉色限价 ¥${item.bidMin ?? item.startPrice}～¥${item.bidMax ?? "-"} · 全员可出价`
+                              : `${q.label} · 起拍 ¥${item.startPrice} · 加价 ¥${item.bidIncrement}`}
                           </p>
                           <ItemPriceStatsLine
                             stats={item.priceStats}
                             className="mt-1"
                           />
                           <p className="mt-1 text-xs text-[var(--text-muted)]">
-                            {isParticipantOnlyAuction(item.quality)
-                              ? "参与者："
-                              : "分红人员："}
+                            {isPinkAuction(item.quality) ? "参与者：" : "分红人员："}
                             {item.dividendMemberNames.length > 0
                               ? item.dividendMemberNames.join("、")
                               : "未设置"}
@@ -644,16 +627,12 @@ export function AuctionRoom({
                             ))}
                           </ul>
                         )}
+                      {waiting && (
+                        <p className="mt-3 text-sm text-[var(--text-muted)]">
+                          开拍后可出价
+                        </p>
+                      )}
                       {item.status === "active" && member && (
-                        isParticipantOnlyAuction(item.quality) &&
-                        item.dividendMemberIds.length > 0 &&
-                        !item.dividendMemberIds.includes(member.id) ? (
-                          <p className="mt-3 text-sm text-[var(--text-muted)]">
-                            {isOrdinaryPinkAuction(item.quality)
-                              ? ORDINARY_PINK_BID_DENIED
-                              : "仅本拍品参与者可以出价"}
-                          </p>
-                        ) : (
                           <div className="mt-3 flex flex-col gap-2 sm:flex-row">
                             <input
                               className="field"
@@ -693,7 +672,6 @@ export function AuctionRoom({
                               {biddingId === item.id ? "出价中…" : "出价"}
                             </button>
                           </div>
-                        )
                       )}
                       {item.status === "active" && !member && (
                         <p className="mt-3 text-sm text-[var(--text-muted)]">

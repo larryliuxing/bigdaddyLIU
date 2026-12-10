@@ -32,6 +32,7 @@ export type ItemQuality =
   | "purple"
   | "orange"
   | "pink"
+  | "gold"
   | "special_pink";
 
 export type AuctionSessionStatus =

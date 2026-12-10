@@ -6,8 +6,8 @@ import { compressAuctionItemImage } from "@/lib/auction/itemImageClient";
 import { LockIcon } from "@/components/Icons";
 import { ItemPriceStatsLine } from "./ItemPriceStatsLine";
 import { ParticipantOcrPanel } from "./ParticipantOcrPanel";
-import { QUALITY_OPTIONS, qualityMeta } from "@/lib/auction/client";
-import { isOrdinaryPinkAuction, isPinkAuction } from "@/lib/auction/pink";
+import { asListedQuality, QUALITY_OPTIONS, qualityMeta } from "@/lib/auction/client";
+import { isPinkAuction } from "@/lib/auction/pink";
 
 interface AddAuctionItemFormProps {
   members: Member[];
@@ -40,7 +40,7 @@ export function AddAuctionItemForm({
   onCreated,
 }: AddAuctionItemFormProps) {
   const [name, setName] = useState("");
-  const [quality, setQuality] = useState<ItemQuality>("green");
+  const [quality, setQuality] = useState<ItemQuality>("purple");
   const [startPrice, setStartPrice] = useState(5);
   const [bidIncrement, setBidIncrement] = useState(5);
   const [bidMin, setBidMin] = useState(10);
@@ -123,7 +123,7 @@ export function AddAuctionItemForm({
 
   function applyCatalog(entry: ItemCatalogEntry) {
     setName(entry.name);
-    setQuality(entry.quality);
+    setQuality(asListedQuality(entry.quality));
     setStartPrice(Math.max(1, Math.round(entry.lastStartPrice) || 5));
     setBidIncrement(Math.max(1, Math.round(entry.lastBidIncrement) || 5));
     if (entry.lastBidMin != null && entry.lastBidMin > 0) {
@@ -201,7 +201,7 @@ export function AddAuctionItemForm({
       }
       const itemId = Number(data?.item?.id);
       setName("");
-      setQuality("green");
+      setQuality("purple");
       setStartPrice(5);
       setBidIncrement(5);
       setBidMin(10);
@@ -475,14 +475,15 @@ export function AddAuctionItemForm({
           </div>
           {isPinkAuction(quality) && (
             <p className="text-xs leading-relaxed text-[var(--accent-violet)]">
-              特殊粉色：仅所选参与者可出价（有高低限价，全场可见）；时间到后匿名投票，票多者得，按此人出价结算。同票比价，价也相同则掷 1–100 点（不可重复）。
+              特殊粉色：全员可出价（有高低限价，全场可见）；时间到后参与者匿名投票，票多者得，按此人出价结算。同票比价，价也相同则掷 1–100 点（不可重复）。
             </p>
           )}
-          {isOrdinaryPinkAuction(quality) && (
-            <p className="text-xs leading-relaxed text-[var(--accent-violet)]">
-              普通粉色：仅所选分红成员可出价。其他人看不到出价按钮，会显示「您未参与此boss战斗，无法出价」。
-            </p>
-          )}
+          {(quality === "purple" || quality === "pink" || quality === "gold") &&
+            !isPinkAuction(quality) && (
+              <p className="text-xs leading-relaxed text-[var(--text-muted)]">
+                紫色、粉色、金色全员都可以出价。下面选的是分红成员。
+              </p>
+            )}
         </label>
         {isPinkAuction(quality) ? (
           <>
@@ -568,11 +569,7 @@ export function AddAuctionItemForm({
       <div className="space-y-2">
         <div className="flex items-center justify-between">
           <span className="text-xs text-[var(--text-muted)]">
-            {isPinkAuction(quality)
-              ? "参与者（可出价/投票）"
-              : isOrdinaryPinkAuction(quality)
-                ? "参与者（可出价）"
-                : "分红成员"}
+            {isPinkAuction(quality) ? "参与者（投票、分红）" : "分红成员"}
           </span>
           <span className="text-xs text-[var(--text-muted)]">
             已选 {selectedMembers.length}
@@ -652,7 +649,7 @@ export function AddAuctionItemForm({
 
           <div className="rounded-xl border border-[var(--border-soft)] bg-[#0f1320] p-3">
             <p className="mb-2 text-xs text-[var(--text-muted)]">
-              {isPinkAuction(quality) || isOrdinaryPinkAuction(quality)
+              {isPinkAuction(quality)
                 ? `参与者 (${selectedMembers.length})`
                 : `参与分红 (${selectedMembers.length})`}
             </p>

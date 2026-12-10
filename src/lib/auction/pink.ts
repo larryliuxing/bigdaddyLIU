@@ -10,19 +10,11 @@ export function isSpecialPinkAuction(
   return quality === "special_pink";
 }
 
-/** 普通粉色：仅参与者按起拍/加价竞拍 */
+/** 粉色：全员按起拍价和加价幅度竞拍，颜色只作标记。 */
 export function isOrdinaryPinkAuction(
   quality: ItemQuality | string | null | undefined,
 ) {
   return quality === "pink";
-}
-
-export const ORDINARY_PINK_BID_DENIED = "您未参与此boss战斗，无法出价";
-
-export function isParticipantOnlyAuction(
-  quality: ItemQuality | string | null | undefined,
-) {
-  return isOrdinaryPinkAuction(quality) || isSpecialPinkAuction(quality);
 }
 
 /** @deprecated use isSpecialPinkAuction */

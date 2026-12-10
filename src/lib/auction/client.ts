@@ -9,19 +9,34 @@ export async function recognizeImageText(image: string | File | Blob) {
 }
 
 export const QUALITY_OPTIONS = [
+  { value: "purple", label: "紫色", color: "#c084fc" },
+  { value: "pink", label: "粉色", color: "#f9a8d4" },
+  { value: "gold", label: "金色", color: "#e3c56a" },
+] as const;
+
+const LEGACY_QUALITY_OPTIONS = [
   { value: "white", label: "白色", color: "#d1d5db" },
   { value: "green", label: "绿色", color: "#4ade80" },
   { value: "blue", label: "蓝色", color: "#60a5fa" },
-  { value: "purple", label: "紫色", color: "#c084fc" },
   { value: "orange", label: "橙色", color: "#fb923c" },
-  { value: "pink", label: "普通粉色", color: "#f9a8d4" },
   { value: "special_pink", label: "特殊粉色", color: "#f472b6" },
 ] as const;
 
 export function qualityMeta(quality: string) {
   return (
-    QUALITY_OPTIONS.find((q) => q.value === quality) ?? QUALITY_OPTIONS[1]
+    QUALITY_OPTIONS.find((q) => q.value === quality) ??
+    LEGACY_QUALITY_OPTIONS.find((q) => q.value === quality) ??
+    QUALITY_OPTIONS[0]
   );
+}
+
+/** New listings use purple, pink, or gold. Older colors fold into purple; special pink folds into pink. */
+export function asListedQuality(quality: string): "purple" | "pink" | "gold" {
+  if (quality === "purple" || quality === "pink" || quality === "gold") {
+    return quality;
+  }
+  if (quality === "special_pink") return "pink";
+  return "purple";
 }
 
 export function auctionItemStatusLabel(status: string) {
