@@ -135,18 +135,12 @@ async function main() {
 
     db.startAuctionSession(session.id, { forceNow: true });
 
-    let threw = false;
-    try {
-      db.placeBid({
-        sessionId: session.id,
-        itemId: item.id,
-        memberId: outsider.id,
-        amount: 20,
-      });
-    } catch (err) {
-      threw = /参与者/.test((err as Error).message);
-    }
-    assert.equal(threw, true);
+    db.placeBid({
+      sessionId: session.id,
+      itemId: item.id,
+      memberId: outsider.id,
+      amount: 20,
+    });
 
     db.placeBid({
       sessionId: session.id,
@@ -246,35 +240,39 @@ async function main() {
     assert.equal(ordinary.bidMin, null);
     assert.equal(ordinary.startPrice, 10);
     db.startAuctionSession(ordinarySession.id, { forceNow: true });
-    let outsiderOrdinary = false;
-    try {
-      db.placeBid({
-        sessionId: ordinarySession.id,
-        itemId: ordinary.id,
-        memberId: outsider.id,
-        amount: 10,
-      });
-    } catch (err) {
-      outsiderOrdinary = /未参与此boss/.test((err as Error).message);
-    }
-    assert.equal(outsiderOrdinary, true);
     db.placeBid({
       sessionId: ordinarySession.id,
       itemId: ordinary.id,
-      memberId: a.id,
+      memberId: outsider.id,
       amount: 10,
     });
     db.placeBid({
       sessionId: ordinarySession.id,
       itemId: ordinary.id,
-      memberId: b.id,
+      memberId: a.id,
       amount: 15,
+    });
+    db.placeBid({
+      sessionId: ordinarySession.id,
+      itemId: ordinary.id,
+      memberId: b.id,
+      amount: 20,
     });
     db.endAuctionSession(ordinarySession.id);
     const ordinarySold = db.getItemById(ordinary.id)!;
     assert.equal(ordinarySold.status, "sold");
     assert.equal(ordinarySold.winnerMemberId, b.id);
-    assert.equal(ordinarySold.soldPrice, 15);
+    assert.equal(ordinarySold.soldPrice, 20);
+
+    const gold = db.createAuctionItem({
+      sessionId: ordinarySession.id,
+      name: "金色装",
+      quality: "gold",
+      startPrice: 8,
+      bidIncrement: 2,
+      dividendMemberIds: [a.id],
+    });
+    assert.equal(gold.quality, "gold");
   } finally {
     process.chdir(originalCwd);
     fs.rmSync(tempDir, { recursive: true, force: true });

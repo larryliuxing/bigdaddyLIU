@@ -33,9 +33,6 @@ import {
 import { advanceMissedSpawn, computeTimerFromNow } from "./boss/timer";
 import {
   isPinkAuction,
-  isParticipantOnlyAuction,
-  isOrdinaryPinkAuction,
-  ORDINARY_PINK_BID_DENIED,
   PINK_ROLL_SECONDS,
   PINK_VOTE_SECONDS,
   pickUnusedRoll,
@@ -2939,16 +2936,6 @@ export function placeBid(input: {
   const member = getMemberById(input.memberId);
   if (!member) throw new Error("成员不存在");
   if (member.status === "exited") throw new Error("该成员已清退，无法出价");
-
-  if (isParticipantOnlyAuction(item.quality)) {
-    if (!item.dividendMemberIds.includes(input.memberId)) {
-      throw new Error(
-        isOrdinaryPinkAuction(item.quality)
-          ? ORDINARY_PINK_BID_DENIED
-          : "粉色拍品仅该物品参与者可以出价",
-      );
-    }
-  }
 
   if (isPinkAuction(item.quality)) {
     const low = item.bidMin ?? item.startPrice;

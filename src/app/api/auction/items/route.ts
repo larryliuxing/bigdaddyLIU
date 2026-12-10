@@ -18,7 +18,7 @@ import {
 } from "@/lib/db";
 import type { ItemQuality } from "@/lib/types";
 import { readJsonBodyCapped } from "@/lib/auction/itemImage";
-import { isPinkAuction, isParticipantOnlyAuction } from "@/lib/auction/pink";
+import { isPinkAuction } from "@/lib/auction/pink";
 import { buildRoomState } from "@/lib/auction/room";
 
 export const runtime = "nodejs";
@@ -30,6 +30,7 @@ const QUALITIES: ItemQuality[] = [
   "purple",
   "orange",
   "pink",
+  "gold",
   "special_pink",
 ];
 
@@ -76,7 +77,7 @@ export async function POST(request: Request) {
   const name = String(body?.name ?? "").trim();
   const quality = QUALITIES.includes(body?.quality as ItemQuality)
     ? (body?.quality as ItemQuality)
-    : "green";
+    : "purple";
   const startPrice = Number(body?.startPrice ?? 5);
   const bidIncrement = Number(body?.bidIncrement ?? 5);
   const bidMin =
@@ -106,7 +107,7 @@ export async function POST(request: Request) {
     }
     if (dividendMemberIds.length < 2) {
       return NextResponse.json(
-        { error: "特殊粉色至少选择 2 名参与者（可出价、投票）" },
+        { error: "特殊粉色至少选择 2 名参与者（投票、分红）" },
         { status: 400 },
       );
     }
@@ -117,9 +118,7 @@ export async function POST(request: Request) {
   if (dividendMemberIds.length === 0) {
     return NextResponse.json(
       {
-        error: isParticipantOnlyAuction(quality)
-          ? "请至少选择一名参与者"
-          : "请至少选择一名分红成员",
+        error: "请至少选择一名分红成员",
       },
       { status: 400 },
     );
@@ -221,7 +220,7 @@ export async function PATCH(request: Request) {
     }
     if (dividendMemberIds.length < 2) {
       return NextResponse.json(
-        { error: "特殊粉色至少选择 2 名参与者（可出价、投票）" },
+        { error: "特殊粉色至少选择 2 名参与者（投票、分红）" },
         { status: 400 },
       );
     }
@@ -232,9 +231,7 @@ export async function PATCH(request: Request) {
   if (dividendMemberIds.length === 0) {
     return NextResponse.json(
       {
-        error: isParticipantOnlyAuction(quality)
-          ? "请至少选择一名参与者"
-          : "请至少选择一名分红成员",
+        error: "请至少选择一名分红成员",
       },
       { status: 400 },
     );
