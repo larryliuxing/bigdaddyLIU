@@ -6,6 +6,7 @@ import {
   pairOcrNamesToMembers,
   scoreNameMatch,
 } from "../src/lib/auction/nameMatch";
+import { CURRENT_ROSTER_NAMES } from "../src/lib/members/currentRoster";
 import {
   isParticipantNameInk,
   isPlausibleName,
@@ -321,5 +322,75 @@ assert.deepEqual(
   [1, 6, 4, 5, 11],
 );
 assert.deepEqual(copied.unrecognized, []);
+
+assert.equal(isNearName("禧戈", "泰戈"), false);
+assert.ok(scoreNameMatch("洛落洛洛的洛", "洛洛洛落的洛") > 0);
+assert.equal(scoreNameMatch("鎚鎚龍鏽鐵鎚", "洛洛洛落的洛"), 0);
+
+const guild = CURRENT_ROSTER_NAMES.map((name, id) => ({ id, name }));
+const party = pairOcrNamesToMembers(
+  [
+    "叶笑鱼",
+    "烧心",
+    "抖音糕手乔巴求运",
+    "念秋",
+    "花妖",
+    "灰豆",
+    "欧皇哇哇、",
+    "民贪赃枉法",
+    "洛落洛洛的洛",
+    "严厉的军训教官",
+    "驭风",
+    "禧戈",
+    "横行无忌",
+    "花落雨",
+    "King爷",
+    "欧皇酒神、",
+    "安禾",
+    "奥力给",
+    "天堂GM",
+    "龍鐵鐵",
+    "中院陈清泉",
+    "行之",
+    "长得帅的混子",
+    "武千磨万击还坚劲",
+    "老子",
+    "我是奶龙",
+    "远方风笛",
+    "侃爷",
+    "平平安安",
+    "出金了起床",
+    "鐵微",
+  ],
+  guild,
+);
+const partyMatched = new Set(party.matched.map((member) => member.name));
+for (const name of [
+  "叶笑鱼",
+  "烧心",
+  "抖音糕手乔巴强运",
+  "丨念秋丨",
+  "灰豆",
+  "洛洛洛落的洛",
+  "严厉的军训教官",
+  "横行无忌",
+  "King爷",
+  "安禾",
+  "奥力给",
+  "天堂GM",
+  "高院陈清泉",
+  "行之",
+  "老子v",
+  "远方风笛",
+  "侃爷",
+  "平平安安",
+  "出金了起床",
+]) {
+  assert.ok(partyMatched.has(name), name);
+}
+assert.equal(partyMatched.has("泰戈"), false);
+assert.ok(party.unrecognized.includes("禧戈"));
+assert.ok(party.unrecognized.includes("花妖"));
+assert.ok(party.unrecognized.includes("驭风"));
 
 console.log("check-participant-ocr: ok");

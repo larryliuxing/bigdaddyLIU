@@ -134,7 +134,13 @@ export function isNearName(token: string, name: string) {
   if (!token || !name) return false;
   if (Math.abs(token.length - name.length) > 1) return false;
   const ratio = charOverlapRatio(token, name);
-  if (token.length <= 3) return token.length === name.length && ratio >= 0.5;
+  if (token.length <= 3) {
+    if (token.length !== name.length || ratio < 0.5) return false;
+    // 禧戈 and 泰戈 share only the last glyph. That is not the same person.
+    // A slip on the second glyph, such as 花夭 for 花妖, still counts.
+    if (token.length === 2 && token[0] !== name[0]) return false;
+    return true;
+  }
   return ratio >= 0.6;
 }
 
@@ -187,8 +193,12 @@ export function scoreNameMatch(ocrName: string, memberName: string): number {
   if (isOrnateSix(token) && isOrnateSix(prefix)) {
     const ocrKey = ornatePairKey(token);
     const rosterKey = ornatePairKey(prefix);
-    if (ocrKey && rosterKey && ocrKey === rosterKey) return 92;
-    return 0;
+    // Ordinary six-character names, such as 洛洛洛落的洛, are not ornate.
+    // Only a real ornate pair is decided here. One slipped glyph can still
+    // match below.
+    if (ocrKey || rosterKey) {
+      return ocrKey && rosterKey && ocrKey === rosterKey ? 92 : 0;
+    }
   }
   if (
     prefix.length >= 4 &&
