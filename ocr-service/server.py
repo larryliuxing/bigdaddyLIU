@@ -658,6 +658,24 @@ def _resize_name_height(img: Image.Image, target_h: int) -> Image.Image:
     return img.resize((width, height), Image.Resampling.LANCZOS)
 
 
+def _crushed_name_column(img: Image.Image) -> bool:
+    """A whole name column shrunk to one line height.
+
+    The old page did this first and stopped when the stub returned any
+    text. A 30×96 stub of six names comes back as ASNT8 / 针果面 / 8X,
+    and enlarging that stub does not bring the glyphs back. A real
+    single name is wide, not a skinny vertical stub.
+    """
+    from ornate_names import split_rows
+
+    width, height = img.size
+    if width > 48 or height < 72 or height > 150:
+        return False
+    if width * 3 >= height:
+        return False
+    return len(split_rows(img)) < 2
+
+
 def participant_box_variants(img: Image.Image) -> list[Image.Image]:
     """Images to OCR for one boxed name crop.
 
@@ -668,6 +686,8 @@ def participant_box_variants(img: Image.Image) -> list[Image.Image]:
     """
     from ornate_names import split_rows
 
+    if _crushed_name_column(img):
+        return []
     bands = split_rows(img)
     if len(bands) >= 2:
         longest = max(img.size)
@@ -715,6 +735,8 @@ def recognize_participant_box(images: list[str]) -> dict[str, Any]:
             break
         img = decode_image(raw)
         strips = participant_box_variants(img)
+        if not strips:
+            continue
         multi = len(strips) > 1
         found = False
         for index, variant in enumerate(strips):

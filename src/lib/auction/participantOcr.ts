@@ -361,6 +361,8 @@ export async function recognizeParticipantNamesInRect(
   for (const scale of scalesForNameBox(cropHeight)) {
     const batch = await runCrops(img, [rect], scale);
     attempts.push(...batch);
+    // Any text used to count as success. A column shrunk to one line
+    // height returns ASNT8 / 针果面 and the real-size read never ran.
     if (batch.some((attempt) => attempt.names.length > 0)) break;
   }
   return mergeAttempts(attempts);
