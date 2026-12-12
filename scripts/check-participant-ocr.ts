@@ -364,7 +364,7 @@ const party = pairOcrNamesToMembers(
   ],
   guild,
 );
-const partyMatched = new Set(party.matched.map((member) => member.name));
+const partyMatched = new Set<string>(party.matched.map((member) => member.name));
 for (const name of [
   "叶笑鱼",
   "烧心",
