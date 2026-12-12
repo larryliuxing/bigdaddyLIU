@@ -146,6 +146,17 @@ async function main() {
     const waiting = listBosses(true).find((row) => row.id === patient.id)!;
     assert.equal(waiting.missGraceMinutes, 90);
     assert.equal(waiting.nextSpawnAt, recent);
+
+    updateBoss(patient.id, { enabled: false });
+    assert.equal(
+      listBosses(false).some((row) => row.id === patient.id),
+      false,
+    );
+    updateBoss(patient.id, { nextSpawnAt: recent, enabled: true });
+    assert.equal(
+      listBosses(false).some((row) => row.id === patient.id),
+      true,
+    );
   } finally {
     process.chdir(originalCwd);
     fs.rmSync(tempDir, { recursive: true, force: true });

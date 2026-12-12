@@ -467,7 +467,11 @@ export function AdminBossPanel({
     const { lastKillAt, nextSpawnAt } = computed;
     setTimerBusy({ bossId: boss.id, action: "kill" });
     try {
-      const ok = await patchBoss(boss.id, { lastKillAt, nextSpawnAt });
+      const ok = await patchBoss(boss.id, {
+        lastKillAt,
+        nextSpawnAt,
+        enabled: true,
+      });
       if (ok) {
         setTimerDrafts((prev) => ({
           ...prev,
@@ -477,7 +481,9 @@ export function AdminBossPanel({
             nextTime: beijingHmFromIso(nextSpawnAt),
           },
         }));
-        const tip = `已记击杀 · 下次刷新 ${formatBeijingDateTime(nextSpawnAt)}（+${boss.intervalHours}h）`;
+        const tip = boss.enabled
+          ? `已记击杀 · 下次刷新 ${formatBeijingDateTime(nextSpawnAt)}（+${boss.intervalHours}h）`
+          : `已记击杀 · 下次刷新 ${formatBeijingDateTime(nextSpawnAt)}（+${boss.intervalHours}h）。之前是停用，已重新启用`;
         setMessage(tip);
         flashTimerOk(boss.id, "kill", tip);
       }
@@ -495,7 +501,11 @@ export function AdminBossPanel({
     );
     setTimerBusy({ bossId: boss.id, action: "next" });
     try {
-      const ok = await patchBoss(boss.id, { lastKillAt, nextSpawnAt });
+      const ok = await patchBoss(boss.id, {
+        lastKillAt,
+        nextSpawnAt,
+        enabled: true,
+      });
       if (ok) {
         setTimerDrafts((prev) => ({
           ...prev,
@@ -507,7 +517,9 @@ export function AdminBossPanel({
             nextTime: beijingHmFromIso(nextSpawnAt),
           },
         }));
-        const tip = `已设下次刷新 · ${formatBeijingDateTime(nextSpawnAt)}（倒计时对准此时刻）`;
+        const tip = boss.enabled
+          ? `已设下次刷新 · ${formatBeijingDateTime(nextSpawnAt)}（倒计时对准此时刻）`
+          : `已设下次刷新 · ${formatBeijingDateTime(nextSpawnAt)}。之前是停用，已重新启用，盟员计时器上能看到`;
         setMessage(tip);
         flashTimerOk(boss.id, "next", tip);
       }
@@ -783,8 +795,21 @@ export function AdminBossPanel({
                       <p className="mt-0.5 text-xs text-[var(--text-muted)]">
                         刷新概率 {boss.spawnRate}% · 间隔 {boss.intervalHours}h ·
                         自动未刷新 {graceLabel(boss.missGraceMinutes ?? 10)} ·{" "}
-                        {boss.enabled ? "启用" : "停用"}
+                        <span
+                          className={
+                            boss.enabled
+                              ? ""
+                              : "font-semibold text-[var(--accent-crimson)]"
+                          }
+                        >
+                          {boss.enabled ? "启用" : "停用"}
+                        </span>
                       </p>
+                      {!boss.enabled && (
+                        <p className="mt-1 text-xs font-medium text-[var(--accent-crimson)]">
+                          已停用，盟员计时器不显示这个 BOSS。点右边「启用」才会出现。
+                        </p>
+                      )}
                       <p className="mt-0.5 text-xs text-[var(--text-muted)]">
                         击杀 {formatBeijingDateTime(boss.lastKillAt)} · 下次刷新{" "}
                         {formatBeijingDateTime(boss.nextSpawnAt)}
@@ -847,7 +872,11 @@ export function AdminBossPanel({
                       </button>
                       <button
                         type="button"
-                        className="btn-ghost text-xs"
+                        className={
+                          boss.enabled
+                            ? "btn-ghost text-xs"
+                            : "rounded-xl bg-[#e23d4a] px-3 py-1.5 text-xs font-semibold text-white"
+                        }
                         onClick={() =>
                           patchBoss(boss.id, { enabled: !boss.enabled })
                         }
@@ -991,7 +1020,7 @@ export function AdminBossPanel({
                     </div>
                     {timerFlash?.bossId === boss.id && (
                       <p className="rounded-lg bg-emerald-500/15 px-3 py-2 text-xs text-emerald-300">
-                        {timerFlash.text} · 盟员端倒计时已同步
+                        {timerFlash.text}
                       </p>
                     )}
                   </div>
