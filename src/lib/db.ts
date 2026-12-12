@@ -50,6 +50,10 @@ import {
   pairOcrNamesToMembers,
 } from "./auction/nameMatch";
 import {
+  CURRENT_ROSTER_NAMES,
+  ROSTER_REPLACE_META_KEY,
+} from "./members/currentRoster";
+import {
   parseFundAmount,
   parseFundDeposit,
   parseFundNote,
@@ -409,6 +413,7 @@ function seedIfEmpty(database: Database.Database) {
     "TEXT NOT NULL DEFAULT 'active'",
   );
   ensureColumn(database, "members", "exited_at", "TEXT");
+  replaceGuildRosterOnce(database);
 
   ensureColumn(database, "bosses", "drops_image", "TEXT");
   ensureColumn(
@@ -698,6 +703,92 @@ function prodGoLiveCleanupOnce(database: Database.Database) {
   console.info(
     "[db] prod go-live: removed 测试1-6, cleared auctions, reset admin password",
   );
+}
+
+/**
+ * One-shot roster swap. Names already on the new list keep their account.
+ * Everyone else is 清退 (history stays, login and leaderboard go).
+ * Missing names are created with no password.
+ */
+function replaceGuildRosterOnce(database: Database.Database) {
+  const done = database
+    .prepare(`SELECT value FROM app_meta WHERE key = ?`)
+    .get(ROSTER_REPLACE_META_KEY) as { value: string } | undefined;
+  if (done) return;
+
+  const keep = new Set<string>(CURRENT_ROSTER_NAMES);
+  const run = database.transaction(() => {
+    const active = database
+      .prepare(
+        `SELECT id, name FROM members
+         WHERE COALESCE(status, 'active') != 'exited'`,
+      )
+      .all() as Array<{ id: number; name: string }>;
+
+    for (const row of active) {
+      if (keep.has(row.name)) continue;
+      database
+        .prepare(
+          `UPDATE members
+           SET status = 'exited',
+               exited_at = COALESCE(exited_at, datetime('now')),
+               password_hash = NULL
+           WHERE id = ?`,
+        )
+        .run(row.id);
+      database
+        .prepare(`DELETE FROM leaderboard_entries WHERE member_id = ?`)
+        .run(row.id);
+      database
+        .prepare(`DELETE FROM boss_presence WHERE member_id = ?`)
+        .run(row.id);
+    }
+
+    const byName = database.prepare(
+      `SELECT id, status FROM members WHERE name = ?`,
+    );
+    const insert = database.prepare(
+      `INSERT INTO members (name, role, status, password_hash)
+       VALUES (?, 'normal', 'active', NULL)`,
+    );
+    const restore = database.prepare(
+      `UPDATE members
+       SET status = 'active', exited_at = NULL
+       WHERE id = ?`,
+    );
+
+    for (const name of CURRENT_ROSTER_NAMES) {
+      const existing = byName.get(name) as
+        | { id: number; status: string | null }
+        | undefined;
+      if (!existing) {
+        insert.run(name);
+        continue;
+      }
+      if (existing.status === "exited") restore.run(existing.id);
+    }
+
+    database
+      .prepare(
+        `INSERT INTO app_meta (key, value) VALUES (?, ?)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+      )
+      .run(ROSTER_REPLACE_META_KEY, new Date().toISOString());
+  });
+
+  run();
+  console.info(
+    `[db] roster replace: ${CURRENT_ROSTER_NAMES.length} current names`,
+  );
+}
+
+/** Test hook: run the roster swap again on the open database. */
+export function reapplyCurrentRoster() {
+  const database = ensureDb();
+  database
+    .prepare(`DELETE FROM app_meta WHERE key = ?`)
+    .run(ROSTER_REPLACE_META_KEY);
+  replaceGuildRosterOnce(database);
 }
 
 /** Normalize item names so「祝福的生命之石」matches across spaces / case. */

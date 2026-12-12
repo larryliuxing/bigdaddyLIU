@@ -205,6 +205,9 @@ def _box_top(box: Any) -> float:
         if isinstance(box, dict):
             return float(box.get("y", 0) or 0)
         if hasattr(box, "__len__") and len(box) >= 2:
+            # rec_boxes is xyxy: [x1, y1, x2, y2]. Polys are point lists.
+            if len(box) == 4 and not hasattr(box[0], "__len__"):
+                return float(box[1])
             ys = [float(pt[1]) for pt in box]
             return min(ys)
     except Exception:
@@ -643,6 +646,101 @@ def recognize_plain_images(
     }
 
 
+def _resize_name_height(img: Image.Image, target_h: int) -> Image.Image:
+    """Put a boxed name near the height Paddle reads reliably."""
+    target_h = max(32, min(128, int(target_h)))
+    scale = target_h / max(1, img.height)
+    scale = max(0.25, min(4.0, scale))
+    if abs(scale - 1.0) < 0.08:
+        return img
+    width = max(1, int(round(img.width * scale)))
+    height = max(1, int(round(img.height * scale)))
+    return img.resize((width, height), Image.Resampling.LANCZOS)
+
+
+def participant_box_variants(img: Image.Image) -> list[Image.Image]:
+    """Images to OCR for one boxed name crop.
+
+    A tall box is a column of names. Shrinking that whole column down to
+    one line height glues the rows together, so 侃爷 becomes 保 and
+    King爷 becomes King书. Keep the column when each line is still tall
+    enough. Only a single short or huge name line is resized.
+    """
+    from ornate_names import split_rows
+
+    bands = split_rows(img)
+    if len(bands) >= 2:
+        longest = max(img.size)
+        scale = 1.0 if longest <= PADDLE_MAX_EDGE else PADDLE_MAX_EDGE / longest
+        avg_h = sum(band.height for band in bands) / len(bands) * scale
+        if avg_h >= 22:
+            return [img]
+        strips: list[Image.Image] = []
+        for band in bands:
+            strip = band
+            if strip.height < 36:
+                strip = _resize_name_height(strip, 56)
+            strips.append(strip)
+        return strips
+    fitted = crop_name_ink(img)
+    height = fitted.height
+    # Taller than it is wide means a column of names. A failed row split
+    # must not shrink that column down to one line.
+    if height > max(fitted.width * 1.15, 180):
+        return [fitted]
+    if height < 40:
+        primary = _resize_name_height(fitted, 72)
+    elif height > 180:
+        primary = _resize_name_height(fitted, 96)
+    else:
+        primary = fitted
+    variants = [primary]
+    if height < 24:
+        variants.append(_resize_name_height(fitted, 48))
+    elif height > 280:
+        variants.append(_resize_name_height(fitted, 64))
+    return variants
+
+
+def recognize_participant_box(images: list[str]) -> dict[str, Any]:
+    """Boxed participant names are ordinary UI text, not ornate glyphs.
+
+    Skip the ornate template pass. A column is read as a column. A single
+    short name is enlarged. Dark UI text still goes through the invert path.
+    """
+    rows: list[tuple[float, str, float]] = []
+    deadline = time.time() + 12.0
+    for raw in images[:3]:
+        if time.time() >= deadline:
+            break
+        img = decode_image(raw)
+        strips = participant_box_variants(img)
+        multi = len(strips) > 1
+        found = False
+        for index, variant in enumerate(strips):
+            if time.time() >= deadline:
+                break
+            extra = run_paddle_for_text(variant)
+            if multi:
+                for _y, text, score in extra:
+                    rows.append((float(index), text, score))
+            else:
+                rows.extend(extra)
+            if extra:
+                found = True
+                if not multi:
+                    break
+        if found:
+            break
+    lines = merge_rows(rows)
+    return {
+        "ok": True,
+        "text": "\n".join(lines),
+        "lines": lines,
+        "engine": "paddleocr",
+    }
+
+
 def recognize_item_name_images(images: list[str]) -> dict[str, Any]:
     """Auction tooltip titles are already cropped. Skip ornate roster matching."""
     rows: list[tuple[float, str, float]] = []
@@ -732,7 +830,9 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(400, {"ok": False, "error": "missing image"})
                 return
             task = str(body.get("task") or "general")
-            if task == "auction_item_name":
+            if task == "participant_names":
+                result = recognize_participant_box(images)
+            elif task == "auction_item_name":
                 result = recognize_item_name_images(images)
             elif task == "boss_name":
                 result = recognize_plain_images(

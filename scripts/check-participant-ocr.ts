@@ -8,20 +8,22 @@ import {
 } from "../src/lib/auction/nameMatch";
 import {
   isParticipantNameInk,
+  isPlausibleName,
   namesFromOcrResult,
   parseParticipantRowName,
   participantNameInkCut,
+  scalesForNameBox,
 } from "../src/lib/auction/participantOcr";
 
 assert.equal(parseParticipantRowName("黄岳民之父 普通 千帆舞"), "黄岳民之父");
-assert.equal(parseParticipantRowName("洛、洛 普通 千帆舞"), "洛洛");
+assert.equal(parseParticipantRowName("洛、洛 普通 千帆舞"), "洛、洛");
 assert.equal(parseParticipantRowName("名称 品级 战盟"), null);
 assert.equal(parseParticipantRowName("奥秘盾 普通 洪门"), "奥秘盾");
 assert.equal(parseParticipantRowName("小平安 普通 洪门"), "小平安");
 assert.equal(parseParticipantRowName("奶牛大王 普通 大兄弟"), "奶牛大王");
 assert.equal(parseParticipantRowName("苏北熙 普通 洪门致公堂"), "苏北熙");
 
-assert.equal(cleanOcrNameToken("洛、洛"), "洛洛");
+assert.equal(cleanOcrNameToken("洛、洛"), "洛、洛");
 assert.equal(cleanOcrNameToken("花妖"), "花妖");
 assert.equal(cleanOcrNameToken("普通"), null);
 assert.equal(cleanOcrNameToken("洪门"), null);
@@ -201,7 +203,7 @@ const fromService = namesFromOcrResult(pasteLines.join("\n"), pasteLines);
 assert.ok(fromService.includes(name1));
 assert.ok(fromService.includes(name7));
 assert.ok(fromService.includes("\u6ca7\u7b19\u8e0f\u6b4c"));
-assert.ok(fromService.includes("\u5168\u6027\u79d2\u6740"));
+assert.ok(fromService.includes("\u5168\u6027\u3001\u79d2\u6740"));
 
 // Real screenshot samples: charcoal bg vs light-gray names.
 assert.equal(isParticipantNameInk(11, 15, 19), false);
@@ -240,5 +242,84 @@ assert.deepEqual(aliasPaired.unrecognized, []);
 
 assert.equal(participantNameInkCut(98) < 110, true);
 assert.equal(participantNameInkCut(98) < 82, true);
+
+const current = [
+  { id: 1, name: "安禾" },
+  { id: 2, name: "侃爷" },
+  { id: 3, name: "行之" },
+  { id: 4, name: "丨念秋丨" },
+  { id: 5, name: "金为何物 | 夺金" },
+  { id: 6, name: "King爷" },
+  { id: 7, name: "老子v" },
+  { id: 8, name: "N元素" },
+  { id: 9, name: "91、不乖" },
+  { id: 10, name: "葬爱丨冷少" },
+  { id: 11, name: "ChatGPT" },
+  { id: 12, name: "Lau" },
+  { id: 13, name: "trhjkj" },
+  { id: 14, name: "烧心" },
+  { id: 16, name: "天堂GM" },
+];
+
+assert.equal(cleanOcrNameToken("安禾丷"), "安禾");
+assert.equal(cleanOcrNameToken("安禾ˇˇ"), "安禾");
+assert.equal(cleanOcrNameToken("侃爷''"), "侃爷");
+assert.equal(cleanOcrNameToken("King爷"), "King爷");
+assert.equal(cleanOcrNameToken("老子v"), "老子v");
+assert.equal(cleanOcrNameToken("N元素"), "N元素");
+assert.equal(cleanOcrNameToken("91、不乖"), "91、不乖");
+assert.equal(cleanOcrNameToken("金为何物 | 夺金"), "金为何物|夺金");
+assert.equal(cleanOcrNameToken("I念秋I"), "I念秋I");
+assert.equal(cleanOcrNameToken("ChatGPT"), "ChatGPT");
+assert.equal(cleanOcrNameToken("天堂GM"), "天堂GM");
+assert.equal(parseParticipantRowName("金为何物 | 夺金"), "金为何物|夺金");
+assert.equal(parseParticipantRowName("91、不乖 普通 洪门"), "91、不乖");
+assert.equal(isPlausibleName("King爷"), true);
+assert.equal(isPlausibleName("队伍1"), false);
+assert.equal(findBestMemberForOcrName("安禾丷", current)?.id, 1);
+assert.equal(findBestMemberForOcrName("安禾ˇˇ", current)?.id, 1);
+assert.equal(findBestMemberForOcrName("侃爷''", current)?.id, 2);
+assert.equal(findBestMemberForOcrName("行之丶", current)?.id, 3);
+assert.equal(findBestMemberForOcrName("I念秋I", current)?.id, 4);
+assert.equal(findBestMemberForOcrName("|念秋|", current)?.id, 4);
+assert.equal(findBestMemberForOcrName("1念秋I", current)?.id, 4);
+assert.equal(findBestMemberForOcrName("念秋I", current)?.id, 4);
+assert.equal(findBestMemberForOcrName("葬爱冷少", current)?.id, 10);
+assert.equal(findBestMemberForOcrName("金为何物 | 夺金", current)?.id, 5);
+assert.equal(findBestMemberForOcrName("金为何物|夺金", current)?.id, 5);
+assert.equal(findBestMemberForOcrName("King爷", current)?.id, 6);
+assert.equal(findBestMemberForOcrName("老子v", current)?.id, 7);
+assert.equal(findBestMemberForOcrName("N元素", current)?.id, 8);
+assert.equal(findBestMemberForOcrName("91、不乖", current)?.id, 9);
+assert.equal(findBestMemberForOcrName("91不乖", current)?.id, 9);
+assert.equal(findBestMemberForOcrName("葬爱丨冷少", current)?.id, 10);
+assert.equal(findBestMemberForOcrName("葬爱|冷少", current)?.id, 10);
+assert.equal(findBestMemberForOcrName("chatgpt", current)?.id, 11);
+assert.equal(findBestMemberForOcrName("天堂GM", current)?.id, 16);
+assert.equal(findBestMemberForOcrName("Lau", current)?.id, 12);
+assert.equal(findBestMemberForOcrName("trhjkj", current)?.id, 13);
+assert.equal(findBestMemberForOcrName("烧心", current)?.id, 14);
+assert.equal(
+  findBestMemberForOcrName("烧心", [
+    { id: 14, name: "烧心" },
+    { id: 15, name: "烧心的人" },
+  ])?.id,
+  14,
+);
+
+assert.equal(scalesForNameBox(80).length, 1);
+assert.equal(scalesForNameBox(80)[0], 1);
+assert.ok(scalesForNameBox(18)[0] > 1);
+assert.equal(scalesForNameBox(400)[0], 1);
+
+const copied = pairOcrNamesToMembers(
+  ["安禾丷", "King爷", "I念秋I", "金为何物 | 夺金", "ChatGPT", "队伍1"],
+  current,
+);
+assert.deepEqual(
+  copied.matched.map((member) => member.id),
+  [1, 6, 4, 5, 11],
+);
+assert.deepEqual(copied.unrecognized, []);
 
 console.log("check-participant-ocr: ok");

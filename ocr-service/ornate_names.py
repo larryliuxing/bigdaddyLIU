@@ -109,12 +109,7 @@ def _ink_mask(gray: np.ndarray, invert: bool) -> np.ndarray:
     return gray >= thresh
 
 
-def split_rows(img: Image.Image) -> list[Image.Image]:
-    gray = np.array(img.convert("L"))
-    height, width = gray.shape
-    ink = _ink_mask(gray, invert=False)
-    if ink.mean() < 0.04:
-        ink = _ink_mask(gray, invert=True)
+def _row_spans(ink: np.ndarray, width: int, height: int) -> list[tuple[int, int]]:
     row_hits = ink.sum(axis=1) > max(3, width * 0.015)
     bands: list[tuple[int, int]] = []
     start = None
@@ -127,6 +122,18 @@ def split_rows(img: Image.Image) -> list[Image.Image]:
             start = None
     if start is not None and height - start >= 8:
         bands.append((start, height))
+    return bands
+
+
+def split_rows(img: Image.Image) -> list[Image.Image]:
+    gray = np.array(img.convert("L"))
+    height, width = gray.shape
+    ink = _ink_mask(gray, invert=False)
+    # Dark name lists sit just under this cutoff. Inverting then treats the
+    # background as ink and glues every name into one band.
+    if ink.mean() < 0.04 and len(_row_spans(ink, width, height)) < 2:
+        ink = _ink_mask(gray, invert=True)
+    bands = _row_spans(ink, width, height)
     rows = []
     for a, b in bands:
         pad = 3

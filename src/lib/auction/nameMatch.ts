@@ -11,7 +11,64 @@ export type OcrNameHit<T extends Named = Named> = {
 };
 
 const SKIP_EXACT =
-  /^(贡献|贡献度|获得|品级|战盟|名称|普通|守护|参与|参与者|战斗力|能力值|力量|体质|灵巧|敏捷|智力|智慧|洪门|千帆|千帆舞)$/;
+  /^(贡献|贡献度|获得|品级|战盟|名称|普通|守护|参与|参与者|战斗力|能力值|力量|体质|灵巧|敏捷|智力|智慧|洪门|千帆|千帆舞|队伍)$/;
+
+/** Screenshot ornament after 安禾 / 侃爷 / 行之. Not part of the account name. */
+const TRAILING_DECOR =
+  /[丷ˇˊˋ´ʹˈ′‵'’~～^＾丶〃〻]+$/u;
+
+const DROP_NOISE =
+  /[()[\]【】（）<>《》·•.,，。:：;；'"“”‘’\\/=+~`!@#$%^&*\-—–_]/g;
+
+export function stripTrailingNameDecor(name: string) {
+  const core = name.replace(TRAILING_DECOR, "");
+  return core.length >= 2 ? core : name;
+}
+
+/**
+ * Treat the vertical bar in 丨念秋丨 / 金为何物 | 夺金 as the same mark,
+ * including when OCR reads the bar as I or l next to Chinese.
+ */
+export function foldNameKey(raw: string) {
+  const compact = raw.replace(/\s+/g, "");
+  const chars = Array.from(compact);
+  let out = "";
+  for (let i = 0; i < chars.length; i++) {
+    const ch = chars[i];
+    if (ch === "|" || ch === "｜" || ch === "丨") {
+      out += "丨";
+      continue;
+    }
+    const prev = chars[i - 1] ?? "";
+    const next = chars[i + 1] ?? "";
+    const touchesCjk =
+      /[\u4e00-\u9fff]/.test(prev) || /[\u4e00-\u9fff]/.test(next);
+    const prevDigit = /[0-9]/.test(prev);
+    const nextDigit = /[0-9]/.test(next);
+    if (
+      touchesCjk &&
+      !prevDigit &&
+      !nextDigit &&
+      (ch === "I" || ch === "l" || ch === "i" || ch === "1")
+    ) {
+      out += "丨";
+      continue;
+    }
+    out += ch;
+  }
+  return stripTrailingNameDecor(out).toLowerCase();
+}
+
+function isKeptNameToken(name: string) {
+  if (name.length < 2 || name.length > 24) return false;
+  if (SKIP_EXACT.test(name) || /^队伍\d+$/.test(name)) return false;
+  if (/祭坛|服务器|匿名的勇士/.test(name)) return false;
+  if (/^[A-Za-z][A-Za-z0-9]{1,23}$/.test(name)) return true;
+  if (/^[\u4e00-\u9fff]{2,24}$/.test(name)) return true;
+  if (!/^[\u4e00-\u9fffA-Za-z0-9|｜丨、]+$/.test(name)) return false;
+  const cjk = name.replace(/[^\u4e00-\u9fff]/g, "");
+  return cjk.length >= 1 && /[A-Za-z0-9|｜丨、]/.test(name);
+}
 
 const NAME_SEP = /[-－—–﹣_]/;
 const NAME_SEP_ALL = /[-－—–﹣_]/g;
@@ -44,6 +101,10 @@ export function splitRosterName(name: string): {
 }
 
 export function cleanOcrNameToken(raw: string): string | null {
+  const kept = stripTrailingNameDecor(
+    raw.replace(/\s+/g, "").replace(DROP_NOISE, ""),
+  );
+  if (isKeptNameToken(kept)) return kept;
   const stripped = compactName(raw).replace(NAME_SEP_ALL, "");
   if (/^[\u4e00-\u9fff]{2,16}$/.test(stripped)) {
     if (SKIP_EXACT.test(stripped)) return null;
@@ -105,6 +166,12 @@ export function scoreNameMatch(ocrName: string, memberName: string): number {
   if (!token || !compact) return 0;
   if (token === compact) return 100;
   if (token.toLowerCase() === compact.toLowerCase()) return 99;
+  const foldedToken = foldNameKey(ocrName);
+  const foldedMember = foldNameKey(memberName);
+  if (foldedToken.length >= 2 && foldedToken === foldedMember) return 100;
+  const tokenBars = foldedToken.replace(/丨/g, "");
+  const memberBars = foldedMember.replace(/丨/g, "");
+  if (tokenBars.length >= 2 && tokenBars === memberBars) return 96;
   const tokenFold = token.toLowerCase();
   for (const part of parts) {
     if (!part) continue;
