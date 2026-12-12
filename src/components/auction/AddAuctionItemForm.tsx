@@ -13,6 +13,8 @@ interface AddAuctionItemFormProps {
   members: Member[];
   sessionId: number;
   onCreated: () => void;
+  /** Dividend / participant ids from the latest item already in this session. */
+  previousMemberIds?: number[];
 }
 
 async function attachAuctionItemScreenshot(
@@ -38,6 +40,7 @@ export function AddAuctionItemForm({
   members,
   sessionId,
   onCreated,
+  previousMemberIds = [],
 }: AddAuctionItemFormProps) {
   const [name, setName] = useState("");
   const [quality, setQuality] = useState<ItemQuality>("purple");
@@ -48,6 +51,8 @@ export function AddAuctionItemForm({
   const [imageData, setImageData] = useState<string | null>(null);
   const [roster, setRoster] = useState(members);
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
+  const [justSavedIds, setJustSavedIds] = useState<number[]>([]);
+  const [copyNote, setCopyNote] = useState("");
   const [tab, setTab] = useState<"members" | "ocr">("members");
   const [memberQuery, setMemberQuery] = useState("");
   const [ocrResetNonce, setOcrResetNonce] = useState(0);
@@ -68,6 +73,18 @@ export function AddAuctionItemForm({
   useEffect(() => {
     setRoster(members);
   }, [members]);
+
+  const [rosterSessionId, setRosterSessionId] = useState(sessionId);
+  if (rosterSessionId !== sessionId) {
+    setRosterSessionId(sessionId);
+    setJustSavedIds([]);
+    setCopyNote("");
+  }
+
+  const previousIds = justSavedIds.length > 0 ? justSavedIds : previousMemberIds;
+  const copyIds = previousIds.filter((id) =>
+    roster.some((member) => member.id === id),
+  );
 
   const selectedMembers = useMemo(
     () => roster.filter((m) => selectedIds.includes(m.id)),
@@ -200,6 +217,8 @@ export function AddAuctionItemForm({
         return;
       }
       const itemId = Number(data?.item?.id);
+      setJustSavedIds(selectedIds);
+      setCopyNote("");
       setName("");
       setQuality("purple");
       setStartPrice(5);
@@ -567,7 +586,7 @@ export function AddAuctionItemForm({
       </div>
 
       <div className="space-y-2">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="text-xs text-[var(--text-muted)]">
             {isPinkAuction(quality) ? "参与者（投票、分红）" : "分红成员"}
           </span>
@@ -575,6 +594,23 @@ export function AddAuctionItemForm({
             已选 {selectedMembers.length}
           </span>
         </div>
+        {copyIds.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              className="rounded-lg bg-[#3a4568] px-4 py-2 text-sm font-medium text-white"
+              onClick={() => {
+                setSelectedIds(copyIds);
+                setCopyNote(`已带上上一件的 ${copyIds.length} 人`);
+              }}
+            >
+              和上件录入名单相同
+            </button>
+            {copyNote ? (
+              <span className="text-xs text-[var(--text-muted)]">{copyNote}</span>
+            ) : null}
+          </div>
+        )}
         <div className="grid gap-3 lg:grid-cols-[1.4fr_1fr]">
           <div className="rounded-xl border border-[var(--border-soft)] bg-[#0f1320] p-3">
             <div className="mb-3 flex flex-wrap items-center gap-2">

@@ -3,6 +3,7 @@
  * then callers match those names against guild members for dividends.
  */
 
+import { cleanOcrNameToken } from "@/lib/auction/nameMatch";
 import { recognizeWithPaddle } from "@/lib/ocr/client";
 
 export type ParticipantOcrResult = {
@@ -167,30 +168,53 @@ function enhanceNameColumn(src: HTMLCanvasElement): HTMLCanvasElement {
 }
 
 function cleanNameToken(raw: string) {
-  return raw
-    .replace(/\s+/g, "")
-    .replace(/[|｜\[\]【】()（）<>《》·•.,，、。:：;；'"“”‘’\-_/\\=+~`!@#$%^&*]/g, "")
-    .replace(GRADE_WORDS, "");
+  return cleanOcrNameToken(raw) ?? "";
 }
 
-function isPlausibleName(name: string) {
-  if (name.length < 2 || name.length > 16) return false;
-  if (/^[A-Za-z][A-Za-z0-9]{1,15}$/.test(name)) return true;
-  if (!/^[\u4e00-\u9fff]+$/.test(name)) return false;
-  if (GRADE_WORDS.test(name)) return false;
-  // Reject obvious OCR junk fragments that are all the same char etc.
+export function isPlausibleName(name: string) {
+  if (name.length < 2 || name.length > 24) return false;
+  if (/^队伍\d*$/.test(name)) return false;
+  if (/祭坛|服务器|匿名的勇士/.test(name)) return false;
+  if (
+    !name.replace(
+      /普通|守护|洪门|精英|领袖|成员|品级|战盟|名称|参与者|贡献度|获得|能力值/g,
+      "",
+    )
+  ) {
+    return false;
+  }
+  if (/^(千帆舞|战盟|名称|品级|参与者|普通|守护|洪门|精英|领袖)$/.test(name)) {
+    return false;
+  }
+  if (/^[A-Za-z][A-Za-z0-9]{1,23}$/.test(name)) return true;
+  if (!/^[\u4e00-\u9fffA-Za-z0-9|｜丨、]+$/.test(name)) return false;
   if (name.length >= 3 && /^(.)\1+$/.test(name)) return false;
-  // Common guild / header leftovers
-  if (/^(千帆舞|战盟|名称|品级|参与者)$/.test(name)) return false;
-  return true;
+  if (/^[\u4e00-\u9fff]+$/.test(name) && GRADE_WORDS.test(name) && name.length <= 4) {
+    return false;
+  }
+  const cjk = name.replace(/[^\u4e00-\u9fff]/g, "");
+  if (/^[\u4e00-\u9fff]+$/.test(name)) return true;
+  return cjk.length >= 1 && /[A-Za-z0-9|｜丨、]/.test(name);
+}
+
+/**
+ * Short boxes are upscaled so the glyphs are tall enough to read.
+ * Tall boxes are shrunk. A box that is already about one name line
+ * stays at 1× so strokes are not blurred.
+ */
+export function scalesForNameBox(heightPx: number): number[] {
+  if (heightPx < 28) return [Math.min(4, 72 / Math.max(8, heightPx)), 1];
+  if (heightPx < 48) return [Math.min(3, 64 / Math.max(8, heightPx)), 1];
+  if (heightPx > 220) return [96 / heightPx, 1];
+  return [1];
 }
 
 /** Parse a table row like「黄岳民之父 普通 千帆舞」→ name. */
 export function parseParticipantRowName(line: string): string | null {
-  const raw = line.replace(/[|｜]/g, " ").replace(/\s+/g, " ").trim();
+  const raw = line.replace(/\s+/g, " ").trim();
   if (!raw) return null;
 
-  // Cut before known grade labels when present
+  // Cut before known grade labels when present. Keep | and 、 in the name.
   const gradeSplit = raw.split(
     /\s*(?:普通|守护|洪门|精英|领袖)\s*/,
   );
@@ -198,12 +222,12 @@ export function parseParticipantRowName(line: string): string | null {
   const fromHead = cleanNameToken(head);
   if (isPlausibleName(fromHead)) return fromHead;
 
-  // Fallback: first contiguous CJK run on the line
-  const runs = cleanNameToken(raw).match(/[\u4e00-\u9fff]{2,12}/g) || [];
+  const cleaned = cleanNameToken(raw);
+  const runs = cleaned.match(/[\u4e00-\u9fff]{2,16}/g) || [];
   for (const run of runs) {
     if (isPlausibleName(run)) return run;
   }
-  const latin = raw.match(/[A-Za-z][A-Za-z0-9]{1,15}/);
+  const latin = raw.match(/[A-Za-z][A-Za-z0-9]{1,23}/);
   if (latin && isPlausibleName(latin[0])) return latin[0];
   return null;
 }
@@ -226,10 +250,13 @@ export function namesFromOcrResult(text: string, lines: string[] = []): string[]
 
   for (const line of text.split(/\n+/)) {
     const cleaned = cleanNameToken(line);
-    push(cleaned);
+    if (isPlausibleName(cleaned)) {
+      push(cleaned);
+      continue;
+    }
     const runs = cleaned.match(/[\u4e00-\u9fff]{2,16}/g) || [];
     for (const run of runs) push(run);
-    const latin = cleaned.match(/[A-Za-z][A-Za-z0-9]{1,15}/g) || [];
+    const latin = cleaned.match(/[A-Za-z][A-Za-z0-9]{1,23}/g) || [];
     for (const run of latin) push(run);
   }
 
@@ -330,9 +357,13 @@ export async function recognizeParticipantNamesInRect(
   rect: RatioRect,
 ): Promise<ParticipantOcrResult> {
   const img = await loadImage(source);
-  const attempts = await runCrops(img, [rect], 1);
-  // Do not upscale small boxes. 1.4× LANCZOS blurs 鑨/贚 radicals and
-  // turns 鑨爖巄巃礲豅 into a different six-glyph string.
+  const cropHeight = Math.max(1, Math.floor(img.height * rect.h));
+  const attempts: Attempt[] = [];
+  for (const scale of scalesForNameBox(cropHeight)) {
+    const batch = await runCrops(img, [rect], scale);
+    attempts.push(...batch);
+    if (batch.some((attempt) => attempt.names.length > 0)) break;
+  }
   return mergeAttempts(attempts);
 }
 

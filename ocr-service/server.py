@@ -643,6 +643,68 @@ def recognize_plain_images(
     }
 
 
+def _resize_name_height(img: Image.Image, target_h: int) -> Image.Image:
+    """Put a boxed name near the height Paddle reads reliably."""
+    target_h = max(32, min(128, int(target_h)))
+    scale = target_h / max(1, img.height)
+    scale = max(0.25, min(4.0, scale))
+    if abs(scale - 1.0) < 0.08:
+        return img
+    width = max(1, int(round(img.width * scale)))
+    height = max(1, int(round(img.height * scale)))
+    return img.resize((width, height), Image.Resampling.LANCZOS)
+
+
+def participant_box_variants(img: Image.Image) -> list[Image.Image]:
+    """One reading size, plus a second when the crop is tiny or huge."""
+    fitted = crop_name_ink(img)
+    height = fitted.height
+    if height < 40:
+        primary = _resize_name_height(fitted, 72)
+    elif height > 180:
+        primary = _resize_name_height(fitted, 96)
+    else:
+        primary = fitted
+    variants = [primary]
+    if height < 24:
+        variants.append(_resize_name_height(fitted, 48))
+    elif height > 280:
+        variants.append(_resize_name_height(fitted, 64))
+    return variants
+
+
+def recognize_participant_box(images: list[str]) -> dict[str, Any]:
+    """Boxed participant names are ordinary UI text, not ornate glyphs.
+
+    Skip the ornate template pass. Fit the crop to a readable height and
+    let the dark-background invert path run.
+    """
+    rows: list[tuple[float, str, float]] = []
+    deadline = time.time() + 12.0
+    for raw in images[:3]:
+        if time.time() >= deadline:
+            break
+        img = decode_image(raw)
+        found = False
+        for variant in participant_box_variants(img)[:2]:
+            if time.time() >= deadline:
+                break
+            extra = run_paddle_for_text(variant)
+            rows.extend(extra)
+            if extra:
+                found = True
+                break
+        if found:
+            break
+    lines = merge_rows(rows)
+    return {
+        "ok": True,
+        "text": "\n".join(lines),
+        "lines": lines,
+        "engine": "paddleocr",
+    }
+
+
 def recognize_item_name_images(images: list[str]) -> dict[str, Any]:
     """Auction tooltip titles are already cropped. Skip ornate roster matching."""
     rows: list[tuple[float, str, float]] = []
@@ -732,7 +794,9 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(400, {"ok": False, "error": "missing image"})
                 return
             task = str(body.get("task") or "general")
-            if task == "auction_item_name":
+            if task == "participant_names":
+                result = recognize_participant_box(images)
+            elif task == "auction_item_name":
                 result = recognize_item_name_images(images)
             elif task == "boss_name":
                 result = recognize_plain_images(

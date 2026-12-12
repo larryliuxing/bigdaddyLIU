@@ -545,6 +545,11 @@ export function AuctionManagePanel({
 
   const session = room?.session;
   const items: AuctionItem[] = room?.items ?? [];
+  const latestItem = items.reduce<(typeof items)[number] | null>(
+    (best, item) => (!best || item.id > best.id ? item : best),
+    null,
+  );
+  const previousMemberIds = latestItem?.dividendMemberIds ?? [];
   const editable = session ? isSessionEditable(session.status) : false;
   const editRoster = initialMembers.filter((m) => m.status !== "exited");
   const editMemberQ = editMemberQuery.trim();
@@ -965,6 +970,7 @@ export function AuctionManagePanel({
               <AddAuctionItemForm
                 members={initialMembers}
                 sessionId={selectedId}
+                previousMemberIds={previousMemberIds}
                 onCreated={() => {
                   setMessage("拍品已添加");
                   void loadDetail(selectedId);
