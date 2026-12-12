@@ -310,7 +310,7 @@ assert.equal(
 assert.equal(scalesForNameBox(80).length, 1);
 assert.equal(scalesForNameBox(80)[0], 1);
 assert.ok(scalesForNameBox(18)[0] > 1);
-assert.ok(scalesForNameBox(400)[0] < 1);
+assert.equal(scalesForNameBox(400)[0], 1);
 
 const copied = pairOcrNamesToMembers(
   ["安禾丷", "King爷", "I念秋I", "金为何物 | 夺金", "ChatGPT", "队伍1"],

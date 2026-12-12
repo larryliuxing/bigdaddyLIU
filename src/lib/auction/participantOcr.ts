@@ -198,14 +198,13 @@ export function isPlausibleName(name: string) {
 }
 
 /**
- * Short boxes are upscaled so the glyphs are tall enough to read.
- * Tall boxes are shrunk. A box that is already about one name line
- * stays at 1× so strokes are not blurred.
+ * Short single-name boxes are upscaled so the glyphs are tall enough.
+ * A tall box is a column of names. Shrinking that column to one line
+ * height drops 侃爷 and turns King爷 into King书, so it stays at 1×.
  */
 export function scalesForNameBox(heightPx: number): number[] {
   if (heightPx < 28) return [Math.min(4, 72 / Math.max(8, heightPx)), 1];
   if (heightPx < 48) return [Math.min(3, 64 / Math.max(8, heightPx)), 1];
-  if (heightPx > 220) return [96 / heightPx, 1];
   return [1];
 }
 
