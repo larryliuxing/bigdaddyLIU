@@ -258,6 +258,7 @@ const current = [
   { id: 12, name: "Lau" },
   { id: 13, name: "trhjkj" },
   { id: 14, name: "烧心" },
+  { id: 16, name: "天堂GM" },
 ];
 
 assert.equal(cleanOcrNameToken("安禾丷"), "安禾");
@@ -270,6 +271,7 @@ assert.equal(cleanOcrNameToken("91、不乖"), "91、不乖");
 assert.equal(cleanOcrNameToken("金为何物 | 夺金"), "金为何物|夺金");
 assert.equal(cleanOcrNameToken("I念秋I"), "I念秋I");
 assert.equal(cleanOcrNameToken("ChatGPT"), "ChatGPT");
+assert.equal(cleanOcrNameToken("天堂GM"), "天堂GM");
 assert.equal(parseParticipantRowName("金为何物 | 夺金"), "金为何物|夺金");
 assert.equal(parseParticipantRowName("91、不乖 普通 洪门"), "91、不乖");
 assert.equal(isPlausibleName("King爷"), true);
@@ -293,6 +295,7 @@ assert.equal(findBestMemberForOcrName("91不乖", current)?.id, 9);
 assert.equal(findBestMemberForOcrName("葬爱丨冷少", current)?.id, 10);
 assert.equal(findBestMemberForOcrName("葬爱|冷少", current)?.id, 10);
 assert.equal(findBestMemberForOcrName("chatgpt", current)?.id, 11);
+assert.equal(findBestMemberForOcrName("天堂GM", current)?.id, 16);
 assert.equal(findBestMemberForOcrName("Lau", current)?.id, 12);
 assert.equal(findBestMemberForOcrName("trhjkj", current)?.id, 13);
 assert.equal(findBestMemberForOcrName("烧心", current)?.id, 14);

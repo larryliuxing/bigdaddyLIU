@@ -7,7 +7,15 @@ import { CURRENT_ROSTER_NAMES } from "../src/lib/members/currentRoster";
 async function main() {
   const unique = new Set(CURRENT_ROSTER_NAMES);
   assert.equal(unique.size, CURRENT_ROSTER_NAMES.length);
-  assert.ok(CURRENT_ROSTER_NAMES.length >= 30);
+  assert.equal(CURRENT_ROSTER_NAMES.length, 64);
+  assert.equal(
+    (CURRENT_ROSTER_NAMES as readonly string[]).includes("trhjkj"),
+    false,
+  );
+  assert.equal(CURRENT_ROSTER_NAMES.includes("灰豆"), true);
+  assert.equal(CURRENT_ROSTER_NAMES.includes("91、不乖"), true);
+  assert.equal(CURRENT_ROSTER_NAMES.includes("天堂GM"), true);
+  assert.equal(CURRENT_ROSTER_NAMES.includes("洛无双"), true);
   for (const name of CURRENT_ROSTER_NAMES) {
     assert.ok(name.trim() === name && name.length >= 2 && name.length <= 24);
   }
@@ -32,11 +40,14 @@ async function main() {
 
     const old = db.createMember("旧人甲");
     db.setMemberPassword(old.id, "old-pass");
+    const wrong = db.createMember("trhjkj");
     db.reapplyCurrentRoster();
 
     const names = db.listMembers().map((member) => member.name);
     assert.deepEqual([...names].sort(), [...CURRENT_ROSTER_NAMES].sort());
     assert.equal(db.getMemberByName("旧人甲")?.status, "exited");
+    assert.equal(db.getMemberByName("trhjkj")?.status, "exited");
+    assert.equal(db.getMemberByName("trhjkj")?.id, wrong.id);
     assert.equal(db.verifyMemberPassword(old.id, "old-pass"), false);
     assert.equal(db.getMemberByName("烧心")?.id, kept.id);
     assert.equal(db.verifyMemberPassword(kept.id, "keep-me"), true);
