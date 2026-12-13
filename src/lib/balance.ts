@@ -6,6 +6,17 @@ export function auctionTaxFundAmount(tax: number): number | null {
   return rounded;
 }
 
+export function filterBalancesByQuery<T extends { memberName: string }>(
+  balances: readonly T[],
+  query: string,
+): T[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return [...balances];
+  return balances.filter((balance) =>
+    balance.memberName.toLowerCase().includes(q),
+  );
+}
+
 export function formatBalanceAmount(amount: number): string {
   const rounded = Math.round(amount * 100) / 100;
   const cents = Math.abs(rounded - Math.trunc(rounded)) >= 0.005;
