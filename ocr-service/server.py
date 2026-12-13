@@ -274,20 +274,29 @@ def collect_from_ocr(result: Any) -> list[tuple[float, str, float]]:
     return rows
 
 
-def _predict_rows(img: Image.Image) -> list[tuple[float, str, float]]:
+def _predict_rows(
+    img: Image.Image,
+    det_limit: int = 0,
+) -> list[tuple[float, str, float]]:
     import numpy as np
 
     ocr = get_ocr()
     arr = np.array(img)
+    kwargs: dict[str, Any] = {}
+    if det_limit:
+        # Detection cost follows the long side. Name plates are already
+        # small; this stops a wide party row from being scanned at 960.
+        kwargs["text_det_limit_side_len"] = int(det_limit)
+        kwargs["text_det_limit_type"] = "max"
     if _ocr_api == "predict" and hasattr(ocr, "predict"):
-        rows = collect_from_predict(ocr.predict(arr))
+        rows = collect_from_predict(ocr.predict(arr, **kwargs))
     elif hasattr(ocr, "ocr"):
         try:
             rows = collect_from_ocr(ocr.ocr(arr, cls=True))
         except TypeError:
             rows = collect_from_ocr(ocr.ocr(arr))
     elif hasattr(ocr, "predict"):
-        rows = collect_from_predict(ocr.predict(arr))
+        rows = collect_from_predict(ocr.predict(arr, **kwargs))
     else:
         raise RuntimeError("unsupported PaddleOCR API")
     try:
@@ -307,10 +316,10 @@ def _worker_main(job_q: Any, res_q: Any) -> None:
         job = job_q.get()
         if job is None:
             return
-        job_id, png = job
+        job_id, png, det_limit = job
         try:
             img = Image.open(io.BytesIO(png)).convert("RGB")
-            res_q.put((job_id, _predict_rows(img), ""))
+            res_q.put((job_id, _predict_rows(img, int(det_limit or 0)), ""))
         except Exception as exc:
             res_q.put((job_id, [], str(exc)))
 
@@ -361,6 +370,10 @@ def _schedule_reload() -> None:
     def _run() -> None:
         global _reload_running
         try:
+            # The killed worker's pages are still mapped for a moment.
+            # Loading PP-OCRv5 on top of that is what swaps the box
+            # until only a reboot recovers it.
+            time.sleep(1.5)
             _load_models(force=True)
         finally:
             with _reload_lock:
@@ -379,6 +392,7 @@ def run_one(
     img: Image.Image,
     timeout_sec: float = PADDLE_TIMEOUT_SEC,
     allow_reload: bool = True,
+    det_limit: int = 0,
 ) -> tuple[list[tuple[float, str, float]], bool]:
     """Run one paddle pass. On timeout or crash, kill the worker.
 
@@ -402,7 +416,7 @@ def run_one(
             job_id = _job_seq
             outcome = ([], True)
             try:
-                job_q.put((job_id, _image_png(img)))
+                job_q.put((job_id, _image_png(img), int(det_limit or 0)))
             except Exception as exc:
                 print(f"[guild-ocr] paddle submit failed: {exc}", flush=True)
                 _stop_worker()
@@ -658,102 +672,138 @@ def _resize_name_height(img: Image.Image, target_h: int) -> Image.Image:
     return img.resize((width, height), Image.Resampling.LANCZOS)
 
 
+# A boxed name column is cut into rows about this tall, then one Paddle
+# pass reads the stack. The old path sent the whole column (often 640px
+# on the long side). That pass ran past the timeout, the worker was
+# killed, and reloading PP-OCRv5 on top of it swapped the machine.
+PARTICIPANT_ROW_H = 40
+PARTICIPANT_ROW_MAX_W = 480
+PARTICIPANT_DET_LIMIT = 480
+PARTICIPANT_CALL_TIMEOUT = 6.5
+PARTICIPANT_DEADLINE = 7.5
+
+
 def _crushed_name_column(img: Image.Image) -> bool:
     """A whole name column shrunk to one line height.
 
     The old page did this first and stopped when the stub returned any
-    text. A 30×96 stub of six names comes back as ASNT8 / 针果面 / 8X,
+    text. A 42×96 stub of six names comes back empty or as ASNT8 / 针果面,
     and enlarging that stub does not bring the glyphs back. A real
-    single name is wide, not a skinny vertical stub.
+    single name is wider than it is tall.
     """
     from ornate_names import split_rows
 
     width, height = img.size
-    if width > 48 or height < 72 or height > 150:
-        return False
-    if width * 3 >= height:
+    if height < 64 or height > 160 or width > 80 or width >= height:
         return False
     return len(split_rows(img)) < 2
 
 
-def participant_box_variants(img: Image.Image) -> list[Image.Image]:
-    """Images to OCR for one boxed name crop.
+def _fit_participant_row(band: Image.Image) -> Image.Image | None:
+    row = crop_name_ink(band)
+    if row.width < 8 or row.height < 8:
+        return None
+    row = _resize_name_height(row, PARTICIPANT_ROW_H)
+    if row.width > PARTICIPANT_ROW_MAX_W:
+        scale = PARTICIPANT_ROW_MAX_W / row.width
+        row = row.resize(
+            (PARTICIPANT_ROW_MAX_W, max(20, int(round(row.height * scale)))),
+            Image.Resampling.BILINEAR,
+        )
+    return row
 
-    A tall box is a column of names. Shrinking that whole column down to
-    one line height glues the rows together, so 侃爷 becomes 保 and
-    King爷 becomes King书. Keep the column when each line is still tall
-    enough. Only a single short or huge name line is resized.
-    """
+
+def prepare_participant_plates(img: Image.Image) -> list[Image.Image]:
+    """One small plate per handful of name rows. No plate means do not call Paddle."""
     from ornate_names import split_rows
 
     if _crushed_name_column(img):
         return []
+    longest = max(img.size)
+    if longest > 1400:
+        img = downscale_for_paddle(img, 1400)
     bands = split_rows(img)
-    if len(bands) >= 2:
-        longest = max(img.size)
-        scale = 1.0 if longest <= PADDLE_MAX_EDGE else PADDLE_MAX_EDGE / longest
-        avg_h = sum(band.height for band in bands) / len(bands) * scale
-        if avg_h >= 22:
-            return [img]
-        strips: list[Image.Image] = []
-        for band in bands:
-            strip = band
-            if strip.height < 36:
-                strip = _resize_name_height(strip, 56)
-            strips.append(strip)
-        return strips
-    fitted = crop_name_ink(img)
-    height = fitted.height
-    # Taller than it is wide means a column of names. A failed row split
-    # must not shrink that column down to one line.
-    if height > max(fitted.width * 1.15, 180):
+    if len(bands) < 2:
+        fitted = crop_name_ink(img)
+        height = fitted.height
+        # A column whose rows did not separate. Shrink the long side
+        # only — never squash the whole column down to one line.
+        if height > max(fitted.width * 1.15, 180):
+            return [downscale_for_paddle(fitted, PARTICIPANT_DET_LIMIT)]
+        if height < 36:
+            fitted = _resize_name_height(fitted, 64)
+        elif height > 96:
+            fitted = _resize_name_height(fitted, 72)
         return [fitted]
-    if height < 40:
-        primary = _resize_name_height(fitted, 72)
-    elif height > 180:
-        primary = _resize_name_height(fitted, 96)
-    else:
-        primary = fitted
-    variants = [primary]
-    if height < 24:
-        variants.append(_resize_name_height(fitted, 48))
-    elif height > 280:
-        variants.append(_resize_name_height(fitted, 64))
-    return variants
+
+    rows: list[Image.Image] = []
+    for band in bands:
+        fitted = _fit_participant_row(band)
+        if fitted is not None:
+            rows.append(fitted)
+    if len(rows) < 2:
+        return [downscale_for_paddle(img, PARTICIPANT_DET_LIMIT)]
+    # A name column is narrow and finishes in one pass. A party grid row
+    # is wide and holds several names, so keep each pass to a few rows
+    # or that one pass runs until the worker is killed.
+    wide = max(row.width for row in rows) >= PARTICIPANT_ROW_MAX_W
+    chunk = 3 if wide else 8
+    plates: list[Image.Image] = []
+    for start in range(0, len(rows), chunk):
+        plates.append(_stack_bands(rows[start : start + chunk]))
+    return plates
 
 
 def recognize_participant_box(images: list[str]) -> dict[str, Any]:
     """Boxed participant names are ordinary UI text, not ornate glyphs.
 
-    Skip the ornate template pass. A column is read as a column. A single
-    short name is enlarged. Dark UI text still goes through the invert path.
+    One column becomes one small plate and one Paddle pass. A crushed
+    stub is ignored. A wide party list is read a few rows at a time and
+    stops when the budget is gone, so a slow scan cannot sit on the CPU
+    until the model is killed and reloaded.
     """
     rows: list[tuple[float, str, float]] = []
-    deadline = time.time() + 12.0
-    for raw in images[:3]:
+    deadline = time.time() + PARTICIPANT_DEADLINE
+    timed_out = False
+    for raw in images[:2]:
         if time.time() >= deadline:
             break
         img = decode_image(raw)
-        strips = participant_box_variants(img)
-        if not strips:
+        plates = prepare_participant_plates(img)
+        if not plates:
             continue
-        multi = len(strips) > 1
-        found = False
-        for index, variant in enumerate(strips):
-            if time.time() >= deadline:
+        print(
+            f"[guild-ocr] participant {img.size[0]}x{img.size[1]} "
+            f"-> {len(plates)} plate(s) "
+            + ",".join(f"{plate.width}x{plate.height}" for plate in plates),
+            flush=True,
+        )
+        for index, plate in enumerate(plates):
+            remain = deadline - time.time()
+            # Starting a pass that cannot finish is what used to trip the
+            # timeout, kill the worker, and reload the model.
+            if remain < 3.5:
                 break
-            extra = run_paddle_for_text(variant)
-            if multi:
-                for _y, text, score in extra:
-                    rows.append((float(index), text, score))
-            else:
-                rows.extend(extra)
-            if extra:
-                found = True
-                if not multi:
-                    break
-        if found:
+            attempt = leftover_paddle_attempts(plate)[0]
+            extra, timed_out = run_one(
+                attempt,
+                timeout_sec=min(PARTICIPANT_CALL_TIMEOUT, remain),
+                det_limit=PARTICIPANT_DET_LIMIT,
+            )
+            for y, text, score in extra:
+                rows.append((index * 10000.0 + y, text, score))
+            if timed_out or not extra:
+                break
+        if rows or timed_out:
             break
+    if timed_out and not rows:
+        return {
+            "ok": False,
+            "error": "识别超时，请再试一次",
+            "text": "",
+            "lines": [],
+            "engine": "paddleocr",
+        }
     lines = merge_rows(rows)
     return {
         "ok": True,
