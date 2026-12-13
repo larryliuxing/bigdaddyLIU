@@ -123,6 +123,24 @@ async function main() {
     (row) => row.memberId === alpha.id || row.memberId === beta.id,
   );
   assert.equal(listed.length, 2);
+
+  ensureDb()
+    .prepare(
+      `INSERT INTO member_balance_excluded_sessions (session_id) VALUES (?)`,
+    )
+    .run(later.id);
+  ensureDb()
+    .prepare(
+      `UPDATE guild_fund_entries SET amount = 999 WHERE source_key = ?`,
+    )
+    .run(`auction-tax:${later.id}`);
+  assert.equal(getMemberBalance(alpha.id)?.amount, 0);
+  assert.equal(getMemberBalance(beta.id)?.amount, 0);
+  const skipped = calculateDividends(later.id);
+  assert.equal(skipped.balanceTracked, false);
+  assert.equal(skipped.fundTax, null);
+  assert.equal(getGuildFund().amount, 999);
+  assert.equal(getMemberBalance(alpha.id)?.amount, 0);
   console.log("check-balance-db: ok");
 }
 

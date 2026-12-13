@@ -384,6 +384,10 @@ function seedIfEmpty(database: Database.Database) {
       PRIMARY KEY (member_id, session_id)
     );
 
+    CREATE TABLE IF NOT EXISTS member_balance_excluded_sessions (
+      session_id INTEGER PRIMARY KEY
+    );
+
     CREATE UNIQUE INDEX IF NOT EXISTS idx_guild_fund_source_active
       ON guild_fund_entries(source_key)
       WHERE source_key IS NOT NULL AND deleted_at IS NULL;
@@ -392,6 +396,7 @@ function seedIfEmpty(database: Database.Database) {
   migrateGuildFundLedgerOnce(database);
   wipeRosterAndAuctionsOnce(database);
   prodGoLiveCleanupOnce(database);
+  excludePastAuctionBalancesOnce(database);
 
   const adminCount = database
     .prepare("SELECT COUNT(*) as count FROM admins")
@@ -728,6 +733,36 @@ function prodGoLiveCleanupOnce(database: Database.Database) {
   console.info(
     "[db] prod go-live: removed 测试1-6, cleared auctions, reset admin password",
   );
+}
+
+/** Balances and fund tax start after this deploy. Existing auctions stay out. */
+function excludePastAuctionBalancesOnce(database: Database.Database) {
+  const done = database
+    .prepare(`SELECT value FROM app_meta WHERE key = ?`)
+    .get("balance_epoch_v1") as { value: string } | undefined;
+  if (done) return;
+
+  database
+    .prepare(
+      `INSERT OR IGNORE INTO member_balance_excluded_sessions (session_id)
+       SELECT id FROM auction_sessions
+       WHERE status = 'ended'
+       UNION
+       SELECT DISTINCT session_id FROM auction_item_dividend_lines`,
+    )
+    .run();
+  database
+    .prepare(`INSERT INTO app_meta (key, value) VALUES (?, ?)`)
+    .run("balance_epoch_v1", new Date().toISOString());
+}
+
+function sessionExcludedFromBalance(sessionId: number): boolean {
+  const row = ensureDb()
+    .prepare(
+      `SELECT 1 as ok FROM member_balance_excluded_sessions WHERE session_id = ?`,
+    )
+    .get(sessionId) as { ok: number } | undefined;
+  return Boolean(row);
 }
 
 /**
@@ -3486,6 +3521,7 @@ function recordAuctionTaxInFund(
   sessionId: number,
   taxTotal: number,
 ): number | null {
+  if (sessionExcludedFromBalance(sessionId)) return null;
   const amount = auctionTaxFundAmount(taxTotal);
   const database = ensureDb();
   const sourceKey = auctionTaxSourceKey(sessionId);
@@ -3534,7 +3570,7 @@ function recordAuctionTaxInFund(
 export function calculateDividends(
   sessionId: number,
   taxRateOverride?: number,
-): { report: DividendReport; fundTax: number | null } {
+): { report: DividendReport; fundTax: number | null; balanceTracked: boolean } {
   const session = getSessionById(sessionId);
   if (!session) throw new Error("场次不存在");
   if (session.status !== "ended") {
@@ -3603,15 +3639,19 @@ export function calculateDividends(
 
   rebuildSessionDividendTotals(sessionId);
   const report = getDividendReport(sessionId);
-  const fundTax = recordAuctionTaxInFund(sessionId, report.summary.taxTotal);
+  const balanceTracked = !sessionExcludedFromBalance(sessionId);
+  const fundTax = balanceTracked
+    ? recordAuctionTaxInFund(sessionId, report.summary.taxTotal)
+    : null;
+  const taxLabel = `已计算分红（税率 ${(taxRate * 100).toFixed(1)}%）`;
   addEvent(
     sessionId,
     "dividend",
-    fundTax != null
-      ? `已计算分红（税率 ${(taxRate * 100).toFixed(1)}%），税额 ${fundTax} 已记入战盟基金`
-      : `已计算分红（税率 ${(taxRate * 100).toFixed(1)}%）`,
+    balanceTracked && fundTax != null
+      ? `${taxLabel}，税额 ${fundTax} 已记入战盟基金`
+      : taxLabel,
   );
-  return { report, fundTax };
+  return { report, fundTax, balanceTracked };
 }
 
 export function setItemDividendMembers(
@@ -3771,6 +3811,10 @@ function listUnsettledShareRows(): UnsettledShareRow[] {
        LEFT JOIN auction_sessions s ON s.id = l.session_id
        WHERE l.member_id IS NOT NULL
          AND l.is_temporary = 0
+         AND NOT EXISTS (
+           SELECT 1 FROM member_balance_excluded_sessions x
+           WHERE x.session_id = l.session_id
+         )
          AND NOT EXISTS (
            SELECT 1 FROM member_balance_settled_sessions b
            WHERE b.member_id = l.member_id AND b.session_id = l.session_id

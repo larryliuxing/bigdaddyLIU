@@ -496,11 +496,15 @@ export function AuctionManagePanel({
       }
       applyDividendPayload(data);
       const fundTax = Number(data.fundTax);
-      setMessage(
-        Number.isFinite(fundTax) && fundTax >= 1
-          ? `分红已记入每人余额，税额 ${fundTax.toLocaleString("zh-CN")} 已转入战盟基金`
-          : "分红已记入每人余额",
-      );
+      if (data.balanceTracked === false) {
+        setMessage("这场是以前的拍卖，不计入余额，战盟基金也不变");
+      } else {
+        setMessage(
+          Number.isFinite(fundTax) && fundTax >= 1
+            ? `分红已记入每人余额，税额 ${fundTax.toLocaleString("zh-CN")} 已转入战盟基金`
+            : "分红已记入每人余额",
+        );
+      }
     } catch {
       setError("网络错误");
     } finally {

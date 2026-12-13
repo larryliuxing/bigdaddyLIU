@@ -9,5 +9,11 @@ export const dynamic = "force-dynamic";
 export default async function AdminBalancesPage() {
   const admin = await getAdminSession();
   if (!admin) redirect("/");
-  return <AdminBalancePanel initialBalances={listMemberBalances()} />;
+  return (
+    <AdminBalancePanel
+      initialBalances={listMemberBalances().filter(
+        (balance) => balance.sessions.length > 0,
+      )}
+    />
+  );
 }
