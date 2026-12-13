@@ -388,6 +388,25 @@ function seedIfEmpty(database: Database.Database) {
       session_id INTEGER PRIMARY KEY
     );
 
+    CREATE TABLE IF NOT EXISTS auction_balance_pay_excluded (
+      session_id INTEGER PRIMARY KEY
+    );
+
+    CREATE TABLE IF NOT EXISTS member_balance_payments (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      member_id INTEGER NOT NULL,
+      dividend_session_id INTEGER NOT NULL,
+      auction_session_id INTEGER NOT NULL,
+      item_id INTEGER NOT NULL,
+      amount REAL NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_member_balance_payments_member
+      ON member_balance_payments(member_id, dividend_session_id);
+    CREATE INDEX IF NOT EXISTS idx_member_balance_payments_item
+      ON member_balance_payments(item_id);
+
     CREATE UNIQUE INDEX IF NOT EXISTS idx_guild_fund_source_active
       ON guild_fund_entries(source_key)
       WHERE source_key IS NOT NULL AND deleted_at IS NULL;
@@ -397,6 +416,7 @@ function seedIfEmpty(database: Database.Database) {
   wipeRosterAndAuctionsOnce(database);
   prodGoLiveCleanupOnce(database);
   excludePastAuctionBalancesOnce(database);
+  excludeExistingAuctionsFromBalancePayOnce(database);
 
   const adminCount = database
     .prepare("SELECT COUNT(*) as count FROM admins")
@@ -465,6 +485,7 @@ function seedIfEmpty(database: Database.Database) {
   ensureColumn(database, "auction_items", "vote_ends_at", "TEXT");
   ensureColumn(database, "auction_items", "roll_ends_at", "TEXT");
   ensureColumn(database, "auction_items", "ends_at", "TEXT");
+  ensureColumn(database, "auction_items", "balance_applied", "REAL");
   ensureColumn(
     database,
     "auction_items",
@@ -754,6 +775,38 @@ function excludePastAuctionBalancesOnce(database: Database.Database) {
   database
     .prepare(`INSERT INTO app_meta (key, value) VALUES (?, ?)`)
     .run("balance_epoch_v1", new Date().toISOString());
+}
+
+/** Auctions that already existed keep a plain 合计应付. New ones spend balance. */
+function excludeExistingAuctionsFromBalancePayOnce(database: Database.Database) {
+  const done = database
+    .prepare(`SELECT value FROM app_meta WHERE key = ?`)
+    .get("balance_pay_epoch_v1") as { value: string } | undefined;
+  if (done) return;
+
+  database
+    .prepare(
+      `INSERT OR IGNORE INTO auction_balance_pay_excluded (session_id)
+       SELECT id FROM auction_sessions`,
+    )
+    .run();
+  database
+    .prepare(`INSERT INTO app_meta (key, value) VALUES (?, ?)`)
+    .run("balance_pay_epoch_v1", new Date().toISOString());
+}
+
+function sessionUsesBalancePay(sessionId: number): boolean {
+  const database = ensureDb();
+  const epoch = database
+    .prepare(`SELECT value FROM app_meta WHERE key = ?`)
+    .get("balance_pay_epoch_v1") as { value: string } | undefined;
+  if (!epoch) return false;
+  const excluded = database
+    .prepare(
+      `SELECT 1 as ok FROM auction_balance_pay_excluded WHERE session_id = ?`,
+    )
+    .get(sessionId) as { ok: number } | undefined;
+  return !excluded;
 }
 
 function sessionExcludedFromBalance(sessionId: number): boolean {
@@ -1376,6 +1429,7 @@ type ItemRow = {
   bid_max: number | null;
   vote_ends_at: string | null;
   roll_ends_at: string | null;
+  balance_applied?: number | null;
   has_image?: number;
   winner_name?: string | null;
 };
@@ -1386,7 +1440,7 @@ const ITEM_COLUMNS = `auction_items.id, auction_items.session_id, auction_items.
   auction_items.winner_member_id, auction_items.sold_price,
   auction_items.activated_at, auction_items.ends_at, auction_items.closed_at, auction_items.bid_min,
   auction_items.bid_max, auction_items.vote_ends_at, auction_items.roll_ends_at,
-  auction_items.has_image`;
+  auction_items.balance_applied, auction_items.has_image`;
 
 function toSession(row: SessionRow): AuctionSession {
   return {
@@ -1457,6 +1511,8 @@ function toItem(
     winnerMemberId: row.winner_member_id,
     winnerName,
     soldPrice: row.sold_price,
+    balanceApplied:
+      row.balance_applied == null ? null : roundMoney(Number(row.balance_applied)),
     activatedAt: row.activated_at,
     endsAt: row.ends_at ?? null,
     closedAt: row.closed_at,
@@ -2521,6 +2577,12 @@ function finishPinkItem(
     winnerMemberId: result.memberId,
     winnerName: winner?.name ?? null,
   });
+  applyWinnerBalance({
+    memberId: result.memberId,
+    auctionSessionId: item.sessionId,
+    itemId: item.id,
+    price: result.amount,
+  });
   const reasonLabel =
     result.reason === "votes"
       ? "投票"
@@ -2875,6 +2937,12 @@ export function closeItem(itemId: number): AuctionItem | null {
       "sold",
       `${item.name} 成交 ¥${topBid.amount}，得主 ${winner?.name ?? "未知"}`,
     );
+    applyWinnerBalance({
+      memberId: topBid.member_id,
+      auctionSessionId: item.sessionId,
+      itemId: item.id,
+      price: topBid.amount,
+    });
   } else {
     ensureDb()
       .prepare(
@@ -3824,6 +3892,113 @@ function listUnsettledShareRows(): UnsettledShareRow[] {
     .all() as UnsettledShareRow[];
 }
 
+function loadBalancePaymentSums(): Map<string, number> {
+  const rows = ensureDb()
+    .prepare(
+      `SELECT member_id, dividend_session_id, SUM(amount) as amount
+       FROM member_balance_payments
+       GROUP BY member_id, dividend_session_id`,
+    )
+    .all() as Array<{
+    member_id: number;
+    dividend_session_id: number;
+    amount: number;
+  }>;
+  const sums = new Map<string, number>();
+  for (const row of rows) {
+    sums.set(
+      `${row.member_id}:${row.dividend_session_id}`,
+      roundMoney(Number(row.amount) || 0),
+    );
+  }
+  return sums;
+}
+
+function consumeBalancePayments(
+  memberId: number,
+  sessions: MemberBalanceSession[],
+  paid: Map<string, number>,
+): MemberBalanceSession[] {
+  const next: MemberBalanceSession[] = [];
+  for (const session of sessions) {
+    const used = paid.get(`${memberId}:${session.sessionId}`) ?? 0;
+    if (used < 0.005) {
+      next.push(session);
+      continue;
+    }
+    const left = roundMoney(session.amount - used);
+    if (left < 0.005) continue;
+    next.push({
+      ...session,
+      amount: left,
+      items: [
+        ...session.items,
+        { itemName: "抵扣成交", shareAmount: roundMoney(-used) },
+      ],
+    });
+  }
+  return next;
+}
+
+/**
+ * Spend the winner's dividend balance on a sale.
+ * Already-built auctions are skipped. The amount landed on the item so the
+ * results table can still show it after the balance drops.
+ */
+export function applyWinnerBalance(input: {
+  memberId: number;
+  auctionSessionId: number;
+  itemId: number;
+  price: number;
+}): number {
+  if (!(input.memberId > 0) || !(input.price > 0)) return 0;
+  if (!sessionUsesBalancePay(input.auctionSessionId)) return 0;
+  const database = ensureDb();
+  const existing = database
+    .prepare(`SELECT balance_applied FROM auction_items WHERE id = ?`)
+    .get(input.itemId) as { balance_applied: number | null } | undefined;
+  if (!existing) return 0;
+  if (existing.balance_applied != null) {
+    return roundMoney(Number(existing.balance_applied) || 0);
+  }
+
+  const balance = getMemberBalance(input.memberId);
+  const apply = roundMoney(
+    Math.min(input.price, Math.max(0, balance?.amount ?? 0)),
+  );
+  const sessions = [...(balance?.sessions ?? [])].sort(
+    (a, b) => a.sessionId - b.sessionId,
+  );
+  const insert = database.prepare(
+    `INSERT INTO member_balance_payments
+     (member_id, dividend_session_id, auction_session_id, item_id, amount)
+     VALUES (?, ?, ?, ?, ?)`,
+  );
+  const tx = database.transaction(() => {
+    let left = apply;
+    for (const session of sessions) {
+      if (left < 0.005) break;
+      const take = roundMoney(Math.min(left, session.amount));
+      if (take < 0.005) continue;
+      insert.run(
+        input.memberId,
+        session.sessionId,
+        input.auctionSessionId,
+        input.itemId,
+        take,
+      );
+      left = roundMoney(left - take);
+    }
+    database
+      .prepare(
+        `UPDATE auction_items SET balance_applied = ? WHERE id = ? AND balance_applied IS NULL`,
+      )
+      .run(apply, input.itemId);
+  });
+  tx();
+  return apply;
+}
+
 function sessionsFromShareRows(rows: UnsettledShareRow[]): MemberBalanceSession[] {
   const sessions: MemberBalanceSession[] = [];
   for (const row of rows) {
@@ -3855,8 +4030,13 @@ export function listMemberBalances(): MemberBalance[] {
   const members = listMembers({ includeExited: true }).filter(
     (member) => member.status !== "exited" || byMember.has(member.id),
   );
+  const paid = loadBalancePaymentSums();
   const balances = members.map((member) => {
-    const sessions = sessionsFromShareRows(byMember.get(member.id) ?? []);
+    const sessions = consumeBalancePayments(
+      member.id,
+      sessionsFromShareRows(byMember.get(member.id) ?? []),
+      paid,
+    );
     const amount = roundMoney(
       sessions.reduce((sum, session) => sum + session.amount, 0),
     );

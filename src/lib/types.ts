@@ -90,6 +90,12 @@ export interface AuctionItem {
   winnerMemberId: number | null;
   winnerName: string | null;
   soldPrice: number | null;
+  /**
+   * Balance spent on this sale. Null means this auction does not spend
+   * balance (sessions that already existed). Zero means it does, and the
+   * winner had nothing to spend.
+   */
+  balanceApplied: number | null;
   activatedAt: string | null;
   /** Per-lot close time. Last-minute bids only push this item out. */
   endsAt: string | null;

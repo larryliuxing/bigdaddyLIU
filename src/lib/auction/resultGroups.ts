@@ -62,3 +62,27 @@ export function groupAuctionResultsByWinner(items: AuctionItem[]): {
 
   return { winners: ranked, unsold };
 }
+
+function roundYuan(n: number) {
+  return Math.round(Number(n) * 100) / 100;
+}
+
+/** Owed, balance spent, and the transfer still due for one winner. */
+export function winnerPayBreakdown(group: WinnerResultGroup): {
+  usesBalance: boolean;
+  owed: number;
+  balance: number;
+  transfer: number;
+} {
+  const usesBalance = group.items.some((item) => item.balanceApplied != null);
+  const owed = roundYuan(group.total);
+  const balance = roundYuan(
+    group.items.reduce((sum, item) => sum + (item.balanceApplied ?? 0), 0),
+  );
+  return {
+    usesBalance,
+    owed,
+    balance,
+    transfer: roundYuan(Math.max(0, owed - balance)),
+  };
+}
