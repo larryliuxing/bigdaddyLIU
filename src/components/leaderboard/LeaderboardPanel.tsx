@@ -202,15 +202,19 @@ export function LeaderboardPanel({
     setMessage("");
     resetPowerState();
     resetNameState();
-
-    const reader = new FileReader();
-    reader.onload = () => {
-      const dataUrl = String(reader.result || "");
-      setImageData(dataUrl);
-      setImageSource(file);
-      setStatus("请框选左上角战力数字（剑标旁边，4–6 位）");
-    };
-    reader.readAsDataURL(file);
+    setStatus("正在压缩截图…");
+    // Phone photos and desktop clipboard PNGs are multi-megabyte. Putting
+    // that original in the page freezes the tab, and sending it to
+    // recognition freezes the server. Both paths use the same small JPEG.
+    const compressed = await compressAuctionItemImage(file);
+    if (!compressed) {
+      setStatus("");
+      setError("这张图太大或读不出来，请换一张截图");
+      return;
+    }
+    setImageData(compressed);
+    setImageSource(compressed);
+    setStatus("请框选左上角战力数字（剑标旁边，4–6 位）");
   }
 
   function onBoxPointerDown(e: React.PointerEvent<HTMLImageElement>) {

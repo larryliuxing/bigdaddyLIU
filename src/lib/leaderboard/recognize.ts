@@ -115,7 +115,10 @@ export async function recognizePowerInRect(
   image: File | Blob | string,
   rect: RatioRect,
 ): Promise<PowerOcrResult> {
-  const previewDataUrl = await cropRectDataUrl(image, rect, 2);
+  const previewDataUrl = await cropRectDataUrl(image, rect, 2, {
+    maxWidth: 480,
+    maxHeight: 140,
+  });
   const result = await recognizeWithPaddle(
     [previewDataUrl],
     "leaderboard_power",
@@ -150,7 +153,10 @@ export async function recognizeNameInRect(
   image: File | Blob | string,
   rect: RatioRect,
 ): Promise<NameOcrResult> {
-  const previewDataUrl = await cropRectDataUrl(image, rect, 2);
+  const previewDataUrl = await cropRectDataUrl(image, rect, 2, {
+    maxWidth: 720,
+    maxHeight: 220,
+  });
   const result = await recognizeWithPaddle(
     [previewDataUrl],
     "leaderboard_name",

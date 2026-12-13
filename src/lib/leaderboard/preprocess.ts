@@ -107,14 +107,52 @@ function cropRatio(
   );
 }
 
+/** Keep a drawn box inside the size Paddle can finish. */
+export function fitOcrSize(
+  width: number,
+  height: number,
+  maxWidth: number,
+  maxHeight: number,
+): { width: number; height: number } {
+  const scale = Math.min(1, maxWidth / Math.max(1, width), maxHeight / Math.max(1, height));
+  return {
+    width: Math.max(1, Math.round(width * scale)),
+    height: Math.max(1, Math.round(height * scale)),
+  };
+}
+
+function fitCanvas(
+  canvas: HTMLCanvasElement,
+  maxWidth: number,
+  maxHeight: number,
+): HTMLCanvasElement {
+  const next = fitOcrSize(canvas.width, canvas.height, maxWidth, maxHeight);
+  if (next.width === canvas.width && next.height === canvas.height) return canvas;
+  const fitted = document.createElement("canvas");
+  fitted.width = next.width;
+  fitted.height = next.height;
+  const ctx = canvasCtx(fitted);
+  if (!ctx) return canvas;
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(canvas, 0, 0, next.width, next.height);
+  return fitted;
+}
+
 /** User-drawn box, exported for the leaderboard drag-select OCR. */
 export async function cropRectDataUrl(
   source: File | Blob | string,
   rect: RatioRect,
   scale = 1,
+  limits?: { maxWidth: number; maxHeight: number },
 ): Promise<string> {
   const img = await loadImageForOcr(source);
-  return cropRatio(img, rect, scale).toDataURL("image/png");
+  const canvas = fitCanvas(
+    cropRatio(img, rect, scale),
+    limits?.maxWidth ?? 720,
+    limits?.maxHeight ?? 220,
+  );
+  return canvas.toDataURL("image/png");
 }
 
 /**

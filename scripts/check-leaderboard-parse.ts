@@ -12,7 +12,7 @@ import {
   POWER_CLICK_CROP,
   POWER_CLICK_CROP_WIDE,
 } from "../src/lib/leaderboard/regions";
-import { nameGlyphScore } from "../src/lib/leaderboard/preprocess";
+import { fitOcrSize, nameGlyphScore } from "../src/lib/leaderboard/preprocess";
 
 assert.equal(NAME_CLICK_CROP.w, POWER_CLICK_CROP.w * 2);
 assert.equal(NAME_CLICK_CROP.h, POWER_CLICK_CROP.h * 2);
@@ -120,5 +120,11 @@ assert.ok(nameGlyphScore(3, 112, 250) >= 16);
 // Near-white combat slashes must not.
 assert.equal(nameGlyphScore(230, 230, 232), 0);
 assert.equal(nameGlyphScore(236, 236, 233), 0);
+
+// A loose box on a phone photo or a desktop screenshot is shrunk
+// before it is sent. A tight box stays as drawn.
+assert.deepEqual(fitOcrSize(1600, 800, 480, 140), { width: 280, height: 140 });
+assert.deepEqual(fitOcrSize(120, 40, 480, 140), { width: 120, height: 40 });
+assert.deepEqual(fitOcrSize(900, 80, 720, 220), { width: 720, height: 64 });
 
 console.log("leaderboard click-name redesign checks passed");

@@ -813,6 +813,75 @@ def recognize_participant_box(images: list[str]) -> dict[str, Any]:
     }
 
 
+def _cap_ocr_box(img: Image.Image, max_w: int, max_h: int) -> Image.Image:
+    """Shrink a user-drawn box. Phone and desktop screenshots both arrive huge."""
+    scale = min(1.0, max_w / max(1, img.width), max_h / max(1, img.height))
+    if scale >= 0.999:
+        return img
+    return img.resize(
+        (max(1, int(img.width * scale)), max(1, int(img.height * scale))),
+        Image.Resampling.BILINEAR,
+    )
+
+
+def recognize_leaderboard_box(images: list[str], *, power: bool) -> dict[str, Any]:
+    """One small crop for a combat-power number or a character name.
+
+    These used to fall through to the full roster scan. A loose box on a
+    phone photo is millions of pixels; that pass ran until the worker was
+    killed and the model reload froze the site. Digits skip the ornate
+    matcher. A name may match the ornate font on the already-small crop,
+    then one short Paddle pass.
+    """
+    rows: list[tuple[float, str, float]] = []
+    timed_out = False
+    for raw in images[:1]:
+        img = decode_image(raw)
+        if power:
+            img = _cap_ocr_box(img, 480, 140)
+        else:
+            img = _cap_ocr_box(img, 720, 220)
+            from ornate_names import MIN_SCORE, best_ornate_match, load_templates
+
+            name, score = best_ornate_match(img, load_templates())
+            if name and score >= MIN_SCORE:
+                return {
+                    "ok": True,
+                    "text": name,
+                    "lines": [name],
+                    "engine": "ornate",
+                }
+        print(
+            f"[guild-ocr] leaderboard {'power' if power else 'name'} "
+            f"{img.size[0]}x{img.size[1]}",
+            flush=True,
+        )
+        plate = leftover_paddle_attempts(img)[0]
+        extra, timed_out = run_one(
+            plate,
+            timeout_sec=5.0 if power else 6.0,
+            det_limit=480,
+        )
+        rows.extend(extra)
+        if timed_out:
+            break
+    if timed_out and not rows:
+        return {
+            "ok": False,
+            "error": "识别超时，请把框再缩小一点后重试",
+            "text": "",
+            "lines": [],
+            "engine": "paddleocr",
+        }
+    lines = merge_rows(rows)
+    return {
+        "ok": True,
+        "text": "\n".join(lines),
+        "lines": lines,
+        "engine": "paddleocr",
+    }
+
+
 def recognize_item_name_images(images: list[str]) -> dict[str, Any]:
     """Auction tooltip titles are already cropped. Skip ornate roster matching."""
     rows: list[tuple[float, str, float]] = []
@@ -914,6 +983,10 @@ class Handler(BaseHTTPRequestHandler):
                 result = recognize_plain_images(
                     images, max_edge=480, timeout_sec=8.0
                 )
+            elif task == "leaderboard_power":
+                result = recognize_leaderboard_box(images, power=True)
+            elif task == "leaderboard_name":
+                result = recognize_leaderboard_box(images, power=False)
             else:
                 result = recognize_images(images)
             result["ms"] = int((time.time() - started) * 1000)
