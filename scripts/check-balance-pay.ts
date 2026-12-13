@@ -154,15 +154,13 @@ async function main() {
   const signed = ledger.map((entry) => `${entry.kind}:${entry.amount}`);
   assert.ok(signed.includes("dividend:475"));
   assert.ok(signed.includes("dividend:190"));
-  assert.ok(signed.includes("offset:-400"));
-  assert.ok(signed.includes("offset:-75"));
+  assert.ok(signed.includes("offset:-475"));
   assert.ok(signed.includes("settle:-190"));
-  assert.equal(
-    ledger
-      .filter((entry) => entry.kind === "offset")
-      .every((entry) => entry.title === "拍卖抵扣" && entry.detail),
-    true,
-  );
+  const offsets = ledger.filter((entry) => entry.kind === "offset");
+  assert.equal(offsets.length, 1);
+  assert.equal(offsets[0]?.title, "拍卖抵扣");
+  assert.equal(offsets[0]?.detail, null);
+  assert.match(offsets[0]?.label ?? "", /12月27日/);
   assert.equal(
     Math.round(
       ledger.reduce((sum, entry) => sum + entry.amount, 0) * 100,

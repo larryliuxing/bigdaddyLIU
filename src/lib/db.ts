@@ -4139,21 +4139,17 @@ export function listMemberBalanceLedger(
 
   const offsets = database
     .prepare(
-      `SELECT p.auction_session_id, p.item_id, SUM(p.amount) AS amount,
-              MIN(p.created_at) AS created_at,
-              COALESCE(i.name, '拍品') AS item_name
+      `SELECT p.auction_session_id, SUM(p.amount) AS amount,
+              COALESCE(s.scheduled_start, s.created_at) AS session_at
        FROM member_balance_payments p
-       LEFT JOIN auction_items i ON i.id = p.item_id
+       LEFT JOIN auction_sessions s ON s.id = p.auction_session_id
        WHERE p.member_id = ?
-       GROUP BY p.auction_session_id, p.item_id
-       ORDER BY MIN(p.created_at) ASC, p.item_id ASC`,
+       GROUP BY p.auction_session_id`,
     )
     .all(memberId) as Array<{
     auction_session_id: number;
-    item_id: number;
     amount: number;
-    created_at: string | null;
-    item_name: string;
+    session_at: string | null;
   }>;
 
   const entries: MemberBalanceLedgerEntry[] = [];
@@ -4188,14 +4184,14 @@ export function listMemberBalanceLedger(
   for (const row of offsets) {
     const amount = roundMoney(Number(row.amount) || 0);
     if (amount < 0.005) continue;
-    const at = ledgerTime(row.created_at);
+    const at = ledgerTime(row.session_at);
     entries.push({
-      id: `off:${row.auction_session_id}:${row.item_id}`,
+      id: `off:${row.auction_session_id}`,
       kind: "offset",
       at,
       label: balanceSessionLabel(at),
       title: "拍卖抵扣",
-      detail: row.item_name,
+      detail: null,
       amount: roundMoney(-amount),
       items: [],
     });
