@@ -137,6 +137,26 @@ export function BalanceIcon() {
   );
 }
 
+export function StarIcon({
+  filled = false,
+  className = "h-6 w-6",
+}: {
+  filled?: boolean;
+  className?: string;
+}) {
+  return (
+    <svg viewBox="0 0 24 24" className={className} aria-hidden>
+      <path
+        d="M12 3.1 14.8 9l6.2.6-4.7 4.1 1.5 6.1L12 16.7 6.2 19.8 7.7 13.7 3 9.6 9.2 9 12 3.1Z"
+        fill={filled ? "currentColor" : "none"}
+        stroke="currentColor"
+        strokeWidth="1.6"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
 export function FundIcon() {
   return (
     <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden>

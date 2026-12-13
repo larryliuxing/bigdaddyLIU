@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import type {
   AuctionItem,
@@ -13,7 +13,7 @@ import {
   formatBeijingDateTime,
   auctionItemStatusLabel,
 } from "@/lib/auction/client";
-import { GavelIcon } from "@/components/Icons";
+import { GavelIcon, StarIcon } from "@/components/Icons";
 import { DividendReportView } from "./DividendReportView";
 import { AuctionResultsByWinner } from "./AuctionResultsByWinner";
 import {
@@ -31,6 +31,12 @@ import {
   unlockBidFanfare,
 } from "@/lib/auction/bidFanfare";
 import { mergeAuctionRoom } from "@/lib/auction/mergeRoom";
+import {
+  filterAuctionHallItems,
+  readAuctionStars,
+  writeAuctionStars,
+  type AuctionHallFilter,
+} from "@/lib/auction/hallFilter";
 import { getSoundVolume } from "@/lib/sound/volume";
 
 function itemStatusLabel(status: AuctionItem["status"]) {
@@ -58,6 +64,8 @@ export function AuctionRoom({
   const [biddingId, setBiddingId] = useState<number | null>(null);
   const [pinkBusy, setPinkBusy] = useState<number | null>(null);
   const [viewer, setViewer] = useState<AuctionItemViewerPayload | null>(null);
+  const [hallFilter, setHallFilter] = useState<AuctionHallFilter>("all");
+  const [starredIds, setStarredIds] = useState<number[]>([]);
   const [danmaku, setDanmaku] = useState<
     Array<{ id: string; text: string; top: number; variant: "bid" | "track" }>
   >([]);
@@ -220,6 +228,27 @@ export function AuctionRoom({
   const activeItems = room?.activeItems ?? [];
   const previewItems = waiting ? (room?.items ?? []) : [];
   const boardItems = live ? activeItems : previewItems;
+  const visibleItems = useMemo(
+    () => filterAuctionHallItems(boardItems, hallFilter, starredIds),
+    [boardItems, hallFilter, starredIds],
+  );
+  const starredSet = useMemo(() => new Set(starredIds), [starredIds]);
+
+  useEffect(() => {
+    if (!member || !session?.id) return;
+    setStarredIds(readAuctionStars(session.id, member.id));
+  }, [member, session?.id]);
+
+  function toggleStar(itemId: number) {
+    if (!member || !session) return;
+    setStarredIds((prev) => {
+      const next = prev.includes(itemId)
+        ? prev.filter((id) => id !== itemId)
+        : [itemId, ...prev];
+      writeAuctionStars(session.id, member.id, next);
+      return next;
+    });
+  }
 
   function draftValue(item: AuctionItem) {
     const min = isPinkAuction(item.quality)
@@ -488,6 +517,49 @@ export function AuctionRoom({
         )}
 
         <section className="relative z-10 space-y-3">
+          {(live || waiting) && boardItems.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2">
+              {(
+                [
+                  ["all", "全部"],
+                  ["purple", "紫"],
+                  ["pink", "粉"],
+                  ["gold", "金"],
+                  ...(member ? ([["star", "收藏"]] as const) : []),
+                ] as const
+              ).map(([id, label]) => {
+                const on = hallFilter === id;
+                const tone =
+                  id === "purple"
+                    ? "border-[#c084fc] text-[#c084fc]"
+                    : id === "pink"
+                      ? "border-[#f9a8d4] text-[#f9a8d4]"
+                      : id === "gold" || id === "star"
+                        ? "border-[var(--accent-gold)] text-[var(--accent-gold)]"
+                        : "border-white/80 text-white";
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    aria-pressed={on}
+                    className={`rounded-full border px-3 py-1 text-sm ${
+                      on
+                        ? `${tone} bg-white/10`
+                        : "border-[var(--border-soft)] text-[var(--text-muted)]"
+                    }`}
+                    onClick={() => setHallFilter(id)}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
+              {member && (
+                <span className="text-xs text-[var(--text-muted)]">
+                  点星收藏，本场排到最上面
+                </span>
+              )}
+            </div>
+          )}
           {waiting && (
             <div className="rounded-2xl border border-[var(--border-soft)] bg-[rgba(18,22,34,0.95)] px-4 py-4">
               <p className="text-lg font-medium">下一场尚未开拍</p>
@@ -511,15 +583,32 @@ export function AuctionRoom({
             </div>
           )}
 
-          {boardItems.map((item) => {
+          {boardItems.length > 0 && visibleItems.length === 0 && (
+            <div className="rounded-2xl border border-[var(--border-soft)] bg-[rgba(18,22,34,0.95)] py-8 text-center text-sm text-[var(--text-muted)]">
+              {hallFilter === "star"
+                ? "还没有收藏。点拍品旁边的星，会排到最上面"
+                : hallFilter === "purple"
+                  ? "没有紫色拍品"
+                  : hallFilter === "pink"
+                    ? "没有粉色拍品"
+                    : "没有金色拍品"}
+            </div>
+          )}
+
+          {visibleItems.map((item) => {
               const q = qualityMeta(item.quality);
               const min = room?.minNextBids?.[item.id] ?? item.startPrice;
               const isMine =
                 member != null && item.leadingBidderId === member.id;
+              const starred = starredSet.has(item.id);
               return (
                 <article
                   key={item.id}
-                  className="rounded-2xl border border-[var(--border-soft)] bg-[rgba(18,22,34,0.95)] p-4"
+                  className={`rounded-2xl border bg-[rgba(18,22,34,0.95)] p-4 ${
+                    starred
+                      ? "border-[var(--accent-gold)]"
+                      : "border-[var(--border-soft)]"
+                  }`}
                 >
                   <div className="flex flex-col gap-4 sm:flex-row">
                     <AuctionItemThumb
@@ -543,12 +632,28 @@ export function AuctionRoom({
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-start justify-between gap-2">
                         <div>
-                          <h3 className="text-lg font-bold">
+                          <h3 className="flex items-center gap-2 text-lg font-bold">
                             <span
-                              className="mr-2 inline-block h-2.5 w-2.5 rounded-full"
+                              className="inline-block h-2.5 w-2.5 shrink-0 rounded-full"
                               style={{ background: q.color }}
                             />
-                            {item.name}
+                            <span className="min-w-0">{item.name}</span>
+                            {member && (
+                              <button
+                                type="button"
+                                aria-pressed={starred}
+                                aria-label={starred ? "取消收藏" : "收藏"}
+                                title={starred ? "取消收藏" : "收藏并置顶"}
+                                className={`shrink-0 rounded-full p-1 ${
+                                  starred
+                                    ? "text-[var(--accent-gold)]"
+                                    : "text-[var(--text-muted)]"
+                                }`}
+                                onClick={() => toggleStar(item.id)}
+                              >
+                                <StarIcon filled={starred} />
+                              </button>
+                            )}
                           </h3>
                           <p className="mt-1 text-xs text-[var(--text-muted)]">
                             {isPinkAuction(item.quality)
