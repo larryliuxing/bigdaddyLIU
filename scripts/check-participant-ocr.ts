@@ -7,6 +7,7 @@ import {
   scoreNameMatch,
 } from "../src/lib/auction/nameMatch";
 import { CURRENT_ROSTER_NAMES } from "../src/lib/members/currentRoster";
+import { resolveCopyMemberIds } from "../src/components/auction/AddAuctionItemForm";
 import {
   isParticipantNameInk,
   isPlausibleName,
@@ -392,5 +393,18 @@ assert.equal(partyMatched.has("泰戈"), false);
 assert.ok(party.unrecognized.includes("禧戈"));
 assert.ok(party.unrecognized.includes("花妖"));
 assert.ok(party.unrecognized.includes("驭风"));
+
+const copyRoster = [
+  { id: 2, name: "灰豆" },
+  { id: 5, name: "烧心" },
+  { id: 8, name: "奥力给" },
+];
+assert.deepEqual(resolveCopyMemberIds(copyRoster, [8, 2, 5]), [8, 2, 5]);
+assert.deepEqual(resolveCopyMemberIds(copyRoster, [8, 99], []), [8]);
+assert.deepEqual(
+  resolveCopyMemberIds(copyRoster, [404], ["奥力给", "灰豆"]),
+  [2, 8],
+);
+assert.deepEqual(resolveCopyMemberIds(copyRoster, [], []), []);
 
 console.log("check-participant-ocr: ok");

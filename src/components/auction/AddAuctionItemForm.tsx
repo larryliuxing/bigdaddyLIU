@@ -5,7 +5,10 @@ import type { ItemCatalogEntry, ItemPriceStats, ItemQuality, Member } from "@/li
 import { compressAuctionItemImage } from "@/lib/auction/itemImageClient";
 import { LockIcon } from "@/components/Icons";
 import { ItemPriceStatsLine } from "./ItemPriceStatsLine";
-import { ParticipantOcrPanel } from "./ParticipantOcrPanel";
+import {
+  CopyPreviousParticipantsButton,
+  ParticipantOcrPanel,
+} from "./ParticipantOcrPanel";
 import { asListedQuality, QUALITY_OPTIONS, qualityMeta } from "@/lib/auction/client";
 import { isPinkAuction } from "@/lib/auction/pink";
 
@@ -15,6 +18,22 @@ interface AddAuctionItemFormProps {
   onCreated: () => void;
   /** Dividend / participant ids from the latest item already in this session. */
   previousMemberIds?: number[];
+  previousMemberNames?: string[];
+}
+
+export function resolveCopyMemberIds(
+  roster: Pick<Member, "id" | "name">[],
+  ids: number[],
+  names: string[] = [],
+): number[] {
+  const known = new Set(roster.map((member) => member.id));
+  const matched = ids.map(Number).filter((id) => known.has(id));
+  if (matched.length > 0) return matched;
+  const wanted = new Set(names.map((name) => name.trim()).filter(Boolean));
+  if (wanted.size === 0) return [];
+  return roster
+    .filter((member) => wanted.has(member.name))
+    .map((member) => member.id);
 }
 
 async function attachAuctionItemScreenshot(
@@ -41,6 +60,7 @@ export function AddAuctionItemForm({
   sessionId,
   onCreated,
   previousMemberIds = [],
+  previousMemberNames = [],
 }: AddAuctionItemFormProps) {
   const [name, setName] = useState("");
   const [quality, setQuality] = useState<ItemQuality>("purple");
@@ -81,10 +101,16 @@ export function AddAuctionItemForm({
     setCopyNote("");
   }
 
-  const previousIds = justSavedIds.length > 0 ? justSavedIds : previousMemberIds;
-  const copyIds = previousIds.filter((id) =>
-    roster.some((member) => member.id === id),
+  const copyIds = resolveCopyMemberIds(
+    roster,
+    justSavedIds.length > 0 ? justSavedIds : previousMemberIds,
+    justSavedIds.length > 0 ? [] : previousMemberNames,
   );
+
+  function copyPreviousParticipants() {
+    setSelectedIds(copyIds);
+    setCopyNote(`已带上上一件的 ${copyIds.length} 人`);
+  }
 
   const selectedMembers = useMemo(
     () => roster.filter((m) => selectedIds.includes(m.id)),
@@ -594,26 +620,14 @@ export function AddAuctionItemForm({
             已选 {selectedMembers.length}
           </span>
         </div>
-        {copyIds.length > 0 && (
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              className="rounded-lg bg-[#3a4568] px-4 py-2 text-sm font-medium text-white"
-              onClick={() => {
-                setSelectedIds(copyIds);
-                setCopyNote(`已带上上一件的 ${copyIds.length} 人`);
-              }}
-            >
-              和上件录入名单相同
-            </button>
-            {copyNote ? (
-              <span className="text-xs text-[var(--text-muted)]">{copyNote}</span>
-            ) : null}
-          </div>
-        )}
         <div className="grid gap-3 lg:grid-cols-[1.4fr_1fr]">
           <div className="rounded-xl border border-[var(--border-soft)] bg-[#0f1320] p-3">
             <div className="mb-3 flex flex-wrap items-center gap-2">
+              <CopyPreviousParticipantsButton
+                count={copyIds.length}
+                onCopy={copyPreviousParticipants}
+                note={copyNote}
+              />
               <button
                 type="button"
                 className={`rounded-lg px-3 py-1.5 text-xs ${tab === "members" ? "bg-[#2a3350] text-white" : "text-[var(--text-muted)]"}`}
@@ -679,6 +693,9 @@ export function AddAuctionItemForm({
                 onAddMember={addMember}
                 onAddMembers={addMembers}
                 resetNonce={ocrResetNonce}
+                copyPreviousCount={copyIds.length}
+                onCopyPrevious={copyPreviousParticipants}
+                copyPreviousNote={copyNote}
               />
             )}
           </div>

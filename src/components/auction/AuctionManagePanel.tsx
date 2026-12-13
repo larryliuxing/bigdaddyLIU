@@ -22,7 +22,10 @@ import {
   sessionLifecycleLabel,
   auctionItemStatusLabel,
 } from "@/lib/auction/client";
-import { AddAuctionItemForm } from "./AddAuctionItemForm";
+import {
+  AddAuctionItemForm,
+  resolveCopyMemberIds,
+} from "./AddAuctionItemForm";
 import { isPinkAuction } from "@/lib/auction/pink";
 import { DividendReportView } from "./DividendReportView";
 import {
@@ -32,7 +35,10 @@ import {
 } from "./AuctionItemImage";
 import { ItemPriceStatsLine } from "./ItemPriceStatsLine";
 import { mergeAuctionRoom } from "@/lib/auction/mergeRoom";
-import { ParticipantOcrPanel } from "./ParticipantOcrPanel";
+import {
+  CopyPreviousParticipantsButton,
+  ParticipantOcrPanel,
+} from "./ParticipantOcrPanel";
 import { LockIcon } from "@/components/Icons";
 
 function statusTone(status: AuctionSessionSummary["status"]) {
@@ -971,6 +977,7 @@ export function AuctionManagePanel({
                 members={initialMembers}
                 sessionId={selectedId}
                 previousMemberIds={previousMemberIds}
+                previousMemberNames={latestItem?.dividendMemberNames ?? []}
                 onCreated={() => {
                   setMessage("拍品已添加");
                   void loadDetail(selectedId);
@@ -1013,6 +1020,21 @@ export function AuctionManagePanel({
                     editable &&
                     (item.status === "pending" || item.status === "cancelled");
                   const editing = editingId === item.id;
+                  const earlier = items
+                    .filter((other) => other.id !== item.id)
+                    .sort((a, b) => b.id - a.id)
+                    .find(
+                      (other) =>
+                        (other.dividendMemberIds?.length ?? 0) > 0 ||
+                        (other.dividendMemberNames?.length ?? 0) > 0,
+                    );
+                  const editCopyIds = earlier
+                    ? resolveCopyMemberIds(
+                        editRoster,
+                        earlier.dividendMemberIds ?? [],
+                        earlier.dividendMemberNames ?? [],
+                      )
+                    : [];
                   return (
                     <li key={item.id} className="flex flex-col gap-3 px-4 py-3">
                       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -1245,6 +1267,10 @@ export function AuctionManagePanel({
                           <div className="grid gap-3 sm:col-span-2 lg:grid-cols-[1.4fr_1fr]">
                             <div className="rounded-xl border border-[var(--border-soft)] bg-[#121826] p-3">
                               <div className="mb-2 flex flex-wrap items-center gap-2">
+                                <CopyPreviousParticipantsButton
+                                  count={editCopyIds.length}
+                                  onCopy={() => setEditMemberIds(editCopyIds)}
+                                />
                                 <button
                                   type="button"
                                   className={`rounded-lg px-3 py-1.5 text-xs ${editMemberTab === "members" ? "bg-[#2a3350] text-white" : "text-[var(--text-muted)]"}`}
@@ -1318,6 +1344,10 @@ export function AuctionManagePanel({
                                     })
                                   }
                                   resetNonce={editOcrNonce}
+                                  copyPreviousCount={editCopyIds.length}
+                                  onCopyPrevious={() =>
+                                    setEditMemberIds(editCopyIds)
+                                  }
                                 />
                               )}
                             </div>

@@ -61,18 +61,50 @@ function memberById(roster: Member[], id: number | null) {
   return roster.find((m) => m.id === id) ?? null;
 }
 
+export function CopyPreviousParticipantsButton({
+  count,
+  onCopy,
+  note,
+}: {
+  count: number;
+  onCopy: () => void;
+  note?: string;
+}) {
+  if (count <= 0) return null;
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <button
+        type="button"
+        className="rounded-lg bg-[#e23d4a] px-3 py-2 text-sm font-semibold text-white"
+        onClick={onCopy}
+      >
+        复制上一件参与人（{count}人）
+      </button>
+      {note ? (
+        <span className="text-xs text-[var(--text-muted)]">{note}</span>
+      ) : null}
+    </div>
+  );
+}
+
 export function ParticipantOcrPanel({
   roster,
   selectedIds,
   onAddMember,
   onAddMembers,
   resetNonce,
+  copyPreviousCount = 0,
+  onCopyPrevious,
+  copyPreviousNote,
 }: {
   roster: Member[];
   selectedIds: number[];
   onAddMember: (id: number) => void;
   onAddMembers: (ids: number[]) => void;
   resetNonce: number;
+  copyPreviousCount?: number;
+  onCopyPrevious?: () => void;
+  copyPreviousNote?: string;
 }) {
   const pasteRef = useRef<HTMLDivElement>(null);
   const imgRef = useRef<HTMLImageElement>(null);
@@ -289,6 +321,13 @@ export function ParticipantOcrPanel({
 
   return (
     <div className="space-y-3">
+      {onCopyPrevious ? (
+        <CopyPreviousParticipantsButton
+          count={copyPreviousCount}
+          onCopy={onCopyPrevious}
+          note={copyPreviousNote}
+        />
+      ) : null}
       <div
         ref={pasteRef}
         tabIndex={0}
