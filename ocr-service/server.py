@@ -824,6 +824,23 @@ def _cap_ocr_box(img: Image.Image, max_w: int, max_h: int) -> Image.Image:
     )
 
 
+def _enlarge_short_name(img: Image.Image) -> Image.Image:
+    """A world nameplate is often ~20px tall after the box is drawn.
+
+    Grow it once so the glyphs are readable. Still capped, still one pass.
+    """
+    img = _cap_ocr_box(img, 720, 220)
+    if img.height >= 36 or img.height < 8:
+        return img
+    scale = min(3.0, 72 / img.height, 720 / max(1, img.width))
+    if scale <= 1.05:
+        return img
+    return img.resize(
+        (max(1, int(round(img.width * scale))), max(1, int(round(img.height * scale)))),
+        Image.Resampling.LANCZOS,
+    )
+
+
 def recognize_leaderboard_box(images: list[str], *, power: bool) -> dict[str, Any]:
     """One small crop for a combat-power number or a character name.
 
@@ -840,7 +857,7 @@ def recognize_leaderboard_box(images: list[str], *, power: bool) -> dict[str, An
         if power:
             img = _cap_ocr_box(img, 480, 140)
         else:
-            img = _cap_ocr_box(img, 720, 220)
+            img = _enlarge_short_name(img)
             from ornate_names import MIN_SCORE, best_ornate_match, load_templates
 
             name, score = best_ornate_match(img, load_templates())

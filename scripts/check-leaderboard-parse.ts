@@ -12,7 +12,12 @@ import {
   POWER_CLICK_CROP,
   POWER_CLICK_CROP_WIDE,
 } from "../src/lib/leaderboard/regions";
-import { fitOcrSize, nameGlyphScore } from "../src/lib/leaderboard/preprocess";
+import {
+  fitOcrSize,
+  nameCropOutputSize,
+  nameGlyphBoundsRatio,
+  nameGlyphScore,
+} from "../src/lib/leaderboard/preprocess";
 
 assert.equal(NAME_CLICK_CROP.w, POWER_CLICK_CROP.w * 2);
 assert.equal(NAME_CLICK_CROP.h, POWER_CLICK_CROP.h * 2);
@@ -126,5 +131,52 @@ assert.equal(nameGlyphScore(236, 236, 233), 0);
 assert.deepEqual(fitOcrSize(1600, 800, 480, 140), { width: 280, height: 140 });
 assert.deepEqual(fitOcrSize(120, 40, 480, 140), { width: 120, height: 40 });
 assert.deepEqual(fitOcrSize(900, 80, 720, 220), { width: 720, height: 64 });
+
+// A short world nameplate grows, but never past 4× or 720×220.
+assert.deepEqual(nameCropOutputSize(80, 18), {
+  width: 320,
+  height: 72,
+  scale: 4,
+});
+assert.deepEqual(nameCropOutputSize(30, 10), {
+  width: 120,
+  height: 40,
+  scale: 4,
+});
+// The boxed nameplate in a 1024-wide shot is about this size.
+assert.deepEqual(nameCropOutputSize(110, 45), {
+  width: 440,
+  height: 180,
+  scale: 4,
+});
+// A square that already has room grows only until the plate cap.
+const square = nameCropOutputSize(100, 100);
+assert.equal(square.width, 220);
+assert.equal(square.height, 220);
+assert.ok(Math.abs(square.scale - 2.2) < 1e-9);
+// A loose box shrinks onto the same plate the server will accept.
+const loose = nameCropOutputSize(2000, 800);
+assert.equal(loose.height, 220);
+assert.ok(loose.width <= 720);
+assert.ok(loose.scale < 1);
+
+// Blue glyphs stay; the orange bar under a nameplate does not.
+const plateW = 24;
+const plateH = 16;
+const plate = new Uint8ClampedArray(plateW * plateH * 4);
+for (let y = 0; y < plateH; y += 1) {
+  for (let x = 0; x < plateW; x += 1) {
+    const i = (y * plateW + x) * 4;
+    const blue = y >= 3 && y <= 10 && x >= 4 && x <= 18;
+    plate[i] = blue ? 16 : 220;
+    plate[i + 1] = blue ? 140 : 120;
+    plate[i + 2] = blue ? 240 : 40;
+    plate[i + 3] = 255;
+  }
+}
+const bounds = nameGlyphBoundsRatio(plate, plateW, plateH);
+assert.ok(bounds);
+assert.ok(bounds.y > 0);
+assert.ok(bounds.y + bounds.h < 1);
 
 console.log("leaderboard click-name redesign checks passed");

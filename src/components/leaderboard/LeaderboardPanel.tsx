@@ -120,6 +120,7 @@ export function LeaderboardPanel({
   const pasteRef = useRef<HTMLDivElement>(null);
   const shotRef = useRef<HTMLImageElement>(null);
   const dragStartRef = useRef<{ x: number; y: number } | null>(null);
+  const sourceFileRef = useRef<File | null>(null);
   const [entries, setEntries] = useState<LeaderboardEntry[]>([]);
   const [stats, setStats] = useState<LeaderboardStats>({
     count: 0,
@@ -203,15 +204,17 @@ export function LeaderboardPanel({
     resetPowerState();
     resetNameState();
     setStatus("正在压缩截图…");
-    // Phone photos and desktop clipboard PNGs are multi-megabyte. Putting
-    // that original in the page freezes the tab, and sending it to
-    // recognition freezes the server. Both paths use the same small JPEG.
+    // Phone photos and desktop clipboard PNGs are multi-megabyte. The page
+    // shows a small JPEG so the tab stays light. The original file is kept
+    // only so the name box can be cut from sharp pixels; that crop is the
+    // only piece sent for recognition.
     const compressed = await compressAuctionItemImage(file);
     if (!compressed) {
       setStatus("");
       setError("这张图太大或读不出来，请换一张截图");
       return;
     }
+    sourceFileRef.current = file;
     setImageData(compressed);
     setImageSource(compressed);
     setStatus("请框选左上角战力数字（剑标旁边，4–6 位）");
@@ -291,7 +294,10 @@ export function LeaderboardPanel({
 
       setNameRect(box);
       setStatus("正在识别框选的名字…");
-      const nameOcr = await recognizeNameInRect(imageSource, box);
+      const nameOcr = await recognizeNameInRect(
+        sourceFileRef.current ?? imageSource,
+        box,
+      );
       setOcrNameText(nameOcr.nameText);
       setNamePreview(nameOcr.previewDataUrl);
 
@@ -680,7 +686,7 @@ export function LeaderboardPanel({
                     <img
                       src={namePreview}
                       alt="名字区域预览"
-                      className="h-10 rounded border border-[var(--border-soft)] bg-black object-contain"
+                      className="h-16 max-w-[18rem] rounded border border-[var(--border-soft)] bg-black object-contain"
                     />
                   </div>
                 )}

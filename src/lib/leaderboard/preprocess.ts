@@ -121,6 +121,29 @@ export function fitOcrSize(
   };
 }
 
+/** Name boxes stay inside one small plate. Short plates grow, loose ones shrink. */
+export const NAME_CROP_MAX_W = 720;
+export const NAME_CROP_MAX_H = 220;
+export const NAME_CROP_MAX_SCALE = 4;
+
+export function nameCropOutputSize(
+  width: number,
+  height: number,
+): { width: number; height: number; scale: number } {
+  const sw = Math.max(1, width);
+  const sh = Math.max(1, height);
+  const scale = Math.min(
+    NAME_CROP_MAX_SCALE,
+    NAME_CROP_MAX_W / sw,
+    NAME_CROP_MAX_H / sh,
+  );
+  return {
+    scale,
+    width: Math.max(1, Math.round(sw * scale)),
+    height: Math.max(1, Math.round(sh * scale)),
+  };
+}
+
 function fitCanvas(
   canvas: HTMLCanvasElement,
   maxWidth: number,
@@ -153,6 +176,170 @@ export async function cropRectDataUrl(
     limits?.maxHeight ?? 220,
   );
   return canvas.toDataURL("image/png");
+}
+
+type DecodedShot = CanvasImageSource & {
+  width: number;
+  height: number;
+  close?: () => void;
+};
+
+/** Decode the original file. The display JPEG is a separate, smaller copy. */
+async function decodeSourceImage(source: File | Blob | string): Promise<DecodedShot> {
+  if (typeof createImageBitmap === "function") {
+    try {
+      const blob =
+        typeof source === "string" ? await (await fetch(source)).blob() : source;
+      return await createImageBitmap(blob);
+    } catch {
+      // Some phone photos cannot be decoded this way.
+    }
+  }
+  return loadImageElement(source);
+}
+
+/**
+ * Blue glyph bounds inside an already-cropped name box, as ratios of that box.
+ * Drops the orange bar and portrait that sit next to a world nameplate.
+ */
+export function nameGlyphBoundsRatio(
+  data: Uint8ClampedArray,
+  width: number,
+  height: number,
+): { x: number; y: number; w: number; h: number } | null {
+  if (width < 8 || height < 8) return null;
+  let minX = width;
+  let minY = height;
+  let maxX = -1;
+  let maxY = -1;
+  let count = 0;
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const i = (y * width + x) * 4;
+      if (nameGlyphScore(data[i], data[i + 1], data[i + 2]) < 16) continue;
+      count += 1;
+      if (x < minX) minX = x;
+      if (y < minY) minY = y;
+      if (x > maxX) maxX = x;
+      if (y > maxY) maxY = y;
+    }
+  }
+  if (count < 12 || maxX <= minX || maxY <= minY) return null;
+  const bw = maxX - minX + 1;
+  const bh = maxY - minY + 1;
+  if (bw < 8 || bh < 6) return null;
+  if (bw > width * 0.94 && bh > height * 0.94) return null;
+  const padX = Math.max(2, Math.round(bw * 0.12));
+  const padY = Math.max(2, Math.round(bh * 0.22));
+  const x0 = Math.max(0, minX - padX);
+  const y0 = Math.max(0, minY - padY);
+  const x1 = Math.min(width, maxX + 1 + padX);
+  const y1 = Math.min(height, maxY + 1 + padY);
+  return {
+    x: x0 / width,
+    y: y0 / height,
+    w: (x1 - x0) / width,
+    h: (y1 - y0) / height,
+  };
+}
+
+function sharpenNamePlate(canvas: HTMLCanvasElement) {
+  const ctx = canvasCtx(canvas);
+  if (!ctx) return;
+  const { width, height } = canvas;
+  if (width * height > NAME_CROP_MAX_W * NAME_CROP_MAX_H) return;
+  const src = ctx.getImageData(0, 0, width, height);
+  const out = ctx.createImageData(width, height);
+  const s = src.data;
+  const d = out.data;
+  const kernel = [0, -1, 0, -1, 5, -1, 0, -1, 0];
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const at = (yy: number, xx: number, channel: number) =>
+        s[(yy * width + xx) * 4 + channel];
+      for (let c = 0; c < 3; c += 1) {
+        let acc = 0;
+        let ki = 0;
+        for (let dy = -1; dy <= 1; dy += 1) {
+          const yy = Math.min(height - 1, Math.max(0, y + dy));
+          for (let dx = -1; dx <= 1; dx += 1) {
+            const xx = Math.min(width - 1, Math.max(0, x + dx));
+            acc += at(yy, xx, c) * kernel[ki];
+            ki += 1;
+          }
+        }
+        const i = (y * width + x) * 4 + c;
+        const sharp = Math.max(0, Math.min(255, acc));
+        d[i] = Math.round(s[i] * 0.4 + sharp * 0.6);
+      }
+      d[(y * width + x) * 4 + 3] = 255;
+    }
+  }
+  ctx.putImageData(out, 0, 0);
+}
+
+/**
+ * Name plate from the original screenshot.
+ * The page shows a small JPEG so the tab stays light, but that JPEG smears
+ * a world name that is only a few dozen pixels tall. This crops the box
+ * from the original, drops non-blue padding, and grows the plate up to
+ * 720×220. One small PNG is all that gets recognized.
+ */
+export async function cropNameRectForOcr(
+  source: File | Blob | string,
+  rect: RatioRect,
+): Promise<string> {
+  const bitmap = await decodeSourceImage(source);
+  try {
+    let sx = bitmap.width * rect.x;
+    let sy = bitmap.height * rect.y;
+    let sw = Math.max(1, bitmap.width * rect.w);
+    let sh = Math.max(1, bitmap.height * rect.h);
+
+    const scanScale = Math.min(1, 480 / Math.max(sw, sh));
+    const scanCanvas = document.createElement("canvas");
+    scanCanvas.width = Math.max(1, Math.round(sw * scanScale));
+    scanCanvas.height = Math.max(1, Math.round(sh * scanScale));
+    const scanCtx = canvasCtx(scanCanvas);
+    if (scanCtx) {
+      scanCtx.drawImage(bitmap, sx, sy, sw, sh, 0, 0, scanCanvas.width, scanCanvas.height);
+      const bounds = nameGlyphBoundsRatio(
+        scanCtx.getImageData(0, 0, scanCanvas.width, scanCanvas.height).data,
+        scanCanvas.width,
+        scanCanvas.height,
+      );
+      if (bounds && bounds.w > 0.08 && bounds.h > 0.08) {
+        sx += sw * bounds.x;
+        sy += sh * bounds.y;
+        sw *= bounds.w;
+        sh *= bounds.h;
+      }
+    }
+
+    const outSize = nameCropOutputSize(sw, sh);
+    const canvas = document.createElement("canvas");
+    canvas.width = outSize.width;
+    canvas.height = outSize.height;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("无法创建画布");
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(
+      bitmap,
+      Math.max(0, sx),
+      Math.max(0, sy),
+      Math.max(1, sw),
+      Math.max(1, sh),
+      0,
+      0,
+      canvas.width,
+      canvas.height,
+    );
+    if (outSize.scale > 1.15) sharpenNamePlate(canvas);
+    return canvas.toDataURL("image/png");
+  } finally {
+    bitmap.close?.();
+  }
 }
 
 /**
