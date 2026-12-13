@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { MemberBalancePanel } from "@/components/balance/BalancePanels";
 import { getMemberSession } from "@/lib/auth";
-import { getMemberBalance } from "@/lib/db";
+import { getMemberBalance, listMemberBalanceLedger } from "@/lib/db";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -11,5 +11,10 @@ export default async function BalancePage() {
   if (!member) redirect("/");
   const balance = getMemberBalance(member.id);
   if (!balance) redirect("/");
-  return <MemberBalancePanel initialBalance={balance} />;
+  return (
+    <MemberBalancePanel
+      initialBalance={balance}
+      ledger={listMemberBalanceLedger(member.id)}
+    />
+  );
 }

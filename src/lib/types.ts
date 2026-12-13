@@ -231,6 +231,20 @@ export interface MemberBalance {
   sessions: MemberBalanceSession[];
 }
 
+export type MemberBalanceLedgerKind = "dividend" | "settle" | "offset";
+
+/** One line on the member balance page: credit, cash settlement, or auction offset. */
+export interface MemberBalanceLedgerEntry {
+  id: string;
+  kind: MemberBalanceLedgerKind;
+  at: string | null;
+  label: string;
+  title: string;
+  detail: string | null;
+  amount: number;
+  items: MemberBalanceItem[];
+}
+
 export interface DividendSummary {
   soldCount: number;
   grossSales: number;

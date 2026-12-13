@@ -21,6 +21,8 @@ import type {
   GuildFundDeletion,
   GuildFundEntry,
   MemberBalance,
+  MemberBalanceItem,
+  MemberBalanceLedgerEntry,
   MemberBalanceSession,
   ItemQuality,
   ItemCatalogEntry,
@@ -4066,6 +4068,148 @@ export function getMemberBalance(memberId: number): MemberBalance | null {
     amount: 0,
     sessions: [],
   };
+}
+
+function ledgerTime(value: string | null | undefined): string | null {
+  if (!value) return null;
+  const text = value.trim();
+  if (!text) return null;
+  if (text.includes("T")) return text;
+  return `${text.replace(" ", "T")}Z`;
+}
+
+export function listMemberBalanceLedger(
+  memberId: number,
+): MemberBalanceLedgerEntry[] {
+  const database = ensureDb();
+  const dividendRows = database
+    .prepare(
+      `SELECT l.session_id, l.share_amount,
+              COALESCE(i.name, '拍品') AS item_name,
+              COALESCE(s.scheduled_start, s.created_at) AS session_at
+       FROM auction_item_dividend_lines l
+       LEFT JOIN auction_items i ON i.id = l.item_id
+       LEFT JOIN auction_sessions s ON s.id = l.session_id
+       WHERE l.member_id = ?
+         AND l.is_temporary = 0
+         AND NOT EXISTS (
+           SELECT 1 FROM member_balance_excluded_sessions x
+           WHERE x.session_id = l.session_id
+         )
+       ORDER BY l.id ASC`,
+    )
+    .all(memberId) as Array<{
+    session_id: number;
+    share_amount: number;
+    item_name: string;
+    session_at: string | null;
+  }>;
+
+  const dividends = new Map<
+    number,
+    { at: string | null; amount: number; items: MemberBalanceItem[] }
+  >();
+  for (const row of dividendRows) {
+    const share = roundMoney(Number(row.share_amount) || 0);
+    const existing = dividends.get(row.session_id);
+    if (existing) {
+      existing.amount = roundMoney(existing.amount + share);
+      existing.items.push({ itemName: row.item_name, shareAmount: share });
+      continue;
+    }
+    dividends.set(row.session_id, {
+      at: ledgerTime(row.session_at),
+      amount: share,
+      items: [{ itemName: row.item_name, shareAmount: share }],
+    });
+  }
+
+  const settlements = database
+    .prepare(
+      `SELECT id, amount, settled_at
+       FROM member_balance_settlements
+       WHERE member_id = ?
+       ORDER BY id ASC`,
+    )
+    .all(memberId) as Array<{
+    id: number;
+    amount: number;
+    settled_at: string | null;
+  }>;
+
+  const offsets = database
+    .prepare(
+      `SELECT p.auction_session_id, p.item_id, SUM(p.amount) AS amount,
+              MIN(p.created_at) AS created_at,
+              COALESCE(i.name, '拍品') AS item_name
+       FROM member_balance_payments p
+       LEFT JOIN auction_items i ON i.id = p.item_id
+       WHERE p.member_id = ?
+       GROUP BY p.auction_session_id, p.item_id
+       ORDER BY MIN(p.created_at) ASC, p.item_id ASC`,
+    )
+    .all(memberId) as Array<{
+    auction_session_id: number;
+    item_id: number;
+    amount: number;
+    created_at: string | null;
+    item_name: string;
+  }>;
+
+  const entries: MemberBalanceLedgerEntry[] = [];
+  for (const [sessionId, dividend] of dividends) {
+    if (dividend.amount < 0.005) continue;
+    entries.push({
+      id: `div:${sessionId}`,
+      kind: "dividend",
+      at: dividend.at,
+      label: balanceSessionLabel(dividend.at),
+      title: "拍卖分红转入",
+      detail: null,
+      amount: dividend.amount,
+      items: dividend.items,
+    });
+  }
+  for (const row of settlements) {
+    const amount = roundMoney(Number(row.amount) || 0);
+    if (amount < 0.005) continue;
+    const at = ledgerTime(row.settled_at);
+    entries.push({
+      id: `settle:${row.id}`,
+      kind: "settle",
+      at,
+      label: balanceSessionLabel(at),
+      title: "结清",
+      detail: null,
+      amount: roundMoney(-amount),
+      items: [],
+    });
+  }
+  for (const row of offsets) {
+    const amount = roundMoney(Number(row.amount) || 0);
+    if (amount < 0.005) continue;
+    const at = ledgerTime(row.created_at);
+    entries.push({
+      id: `off:${row.auction_session_id}:${row.item_id}`,
+      kind: "offset",
+      at,
+      label: balanceSessionLabel(at),
+      title: "拍卖抵扣",
+      detail: row.item_name,
+      amount: roundMoney(-amount),
+      items: [],
+    });
+  }
+
+  entries.sort((a, b) => {
+    const aTime = a.at ? new Date(a.at).getTime() : 0;
+    const bTime = b.at ? new Date(b.at).getTime() : 0;
+    const aMs = Number.isNaN(aTime) ? 0 : aTime;
+    const bMs = Number.isNaN(bTime) ? 0 : bTime;
+    if (bMs !== aMs) return bMs - aMs;
+    return a.title.localeCompare(b.title, "zh");
+  });
+  return entries;
 }
 
 export function settleMemberBalance(

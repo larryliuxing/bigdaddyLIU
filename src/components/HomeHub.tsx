@@ -176,7 +176,7 @@ export function HomeHub({
                       ? feature.description
                       : `余额 ${formatFundAmount(currentFund.amount)} · 点开查看明细`
                     : feature.key === "balance"
-                      ? `余额 ${formatBalanceAmount(balanceAmount)} · 点开看每次分红`
+                      ? `余额 ${formatBalanceAmount(balanceAmount)} · 点开看分红、抵扣和结清`
                       : feature.description}
                 </span>
               </span>

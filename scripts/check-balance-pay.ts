@@ -20,6 +20,7 @@ async function main() {
     ensureDb,
     getItemById,
     getMemberBalance,
+    listMemberBalanceLedger,
     settleMemberBalance,
   } = await import("../src/lib/db");
 
@@ -148,6 +149,33 @@ async function main() {
   assert.equal(getMemberBalance(payer.id)?.amount, 190);
   settleMemberBalance(payer.id, "管理员");
   assert.equal(getMemberBalance(payer.id)?.amount, 0);
+
+  const ledger = listMemberBalanceLedger(payer.id);
+  const signed = ledger.map((entry) => `${entry.kind}:${entry.amount}`);
+  assert.ok(signed.includes("dividend:475"));
+  assert.ok(signed.includes("dividend:190"));
+  assert.ok(signed.includes("offset:-400"));
+  assert.ok(signed.includes("offset:-75"));
+  assert.ok(signed.includes("settle:-190"));
+  assert.equal(
+    ledger
+      .filter((entry) => entry.kind === "offset")
+      .every((entry) => entry.title === "拍卖抵扣" && entry.detail),
+    true,
+  );
+  assert.equal(
+    Math.round(
+      ledger.reduce((sum, entry) => sum + entry.amount, 0) * 100,
+    ) / 100,
+    0,
+  );
+  const otherLedger = listMemberBalanceLedger(other.id);
+  assert.deepEqual(
+    otherLedger.map((entry) => entry.amount),
+    [475],
+  );
+  assert.equal(otherLedger[0]?.title, "拍卖分红转入");
+  assert.equal(otherLedger[0]?.items[0]?.itemName, "分红刃");
 
   console.log("check-balance-pay: ok");
 }

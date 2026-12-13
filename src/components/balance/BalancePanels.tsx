@@ -2,7 +2,11 @@
 
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import type { MemberBalance, MemberBalanceSession } from "@/lib/types";
+import type {
+  MemberBalance,
+  MemberBalanceLedgerEntry,
+  MemberBalanceSession,
+} from "@/lib/types";
 import { filterBalancesByQuery, formatBalanceAmount } from "@/lib/balance";
 
 const scrollClass =
@@ -32,14 +36,21 @@ function ItemLines({
   );
 }
 
+function ledgerAmount(amount: number) {
+  const text = formatBalanceAmount(amount);
+  return amount > 0 ? `+${text}` : text;
+}
+
 export function MemberBalancePanel({
   initialBalance,
+  ledger,
 }: {
   initialBalance: MemberBalance;
+  ledger: MemberBalanceLedgerEntry[];
 }) {
   const router = useRouter();
   const balance = initialBalance;
-  const [openId, setOpenId] = useState<number | null>(null);
+  const [openId, setOpenId] = useState<string | null>(null);
 
   return (
     <div className="app-shell">
@@ -62,37 +73,55 @@ export function MemberBalancePanel({
           {formatBalanceAmount(balance.amount)}
         </p>
         <p className="mt-2 text-sm text-[var(--text-muted)]">
-          按场次记。点一场看分到的装备。以前的拍卖不计入，从这次开始算。
+          分红转入、拍卖抵扣和结清都记在下面。点分红可以看分到的装备。以前的拍卖不计入。
         </p>
-        {balance.sessions.length === 0 ? (
+        {ledger.length === 0 ? (
           <p className="mt-6 text-sm text-[var(--text-muted)]">
-            还没有未结算的分红。
+            还没有余额记录。
           </p>
         ) : (
           <ul className={scrollClass}>
-            {balance.sessions.map((session) => {
-              const open = openId === session.sessionId;
+            {ledger.map((entry) => {
+              const open = openId === entry.id;
+              const expandable = entry.items.length > 0;
               return (
-                <li key={session.sessionId}>
+                <li key={entry.id}>
                   <button
                     type="button"
                     className="flex w-full items-center justify-between gap-3 rounded-xl px-3 py-3 text-left hover:bg-[#1a2130]"
-                    onClick={() =>
-                      setOpenId(open ? null : session.sessionId)
-                    }
+                    onClick={() => {
+                      if (!expandable) return;
+                      setOpenId(open ? null : entry.id);
+                    }}
                   >
-                    <span className="min-w-0 text-sm font-medium">
-                      {session.label}
+                    <span className="min-w-0">
+                      <span className="block text-xs text-[var(--text-muted)]">
+                        {entry.label}
+                      </span>
+                      <span className="mt-0.5 block text-sm font-medium">
+                        {entry.title}
+                      </span>
+                      {entry.detail ? (
+                        <span className="mt-0.5 block truncate text-xs text-[var(--text-muted)]">
+                          {entry.detail}
+                        </span>
+                      ) : null}
                     </span>
-                    <span className="shrink-0 text-sm font-semibold tabular-nums text-[var(--accent-gold)]">
-                      {formatBalanceAmount(session.amount)}
+                    <span
+                      className={`shrink-0 text-sm font-semibold tabular-nums ${
+                        entry.amount > 0
+                          ? "text-[var(--accent-gold)]"
+                          : "text-[var(--text-primary)]"
+                      }`}
+                    >
+                      {ledgerAmount(entry.amount)}
                     </span>
                   </button>
-                  {open ? (
+                  {open && expandable ? (
                     <div className="px-3 pb-3">
                       <ItemLines
-                        sessionId={session.sessionId}
-                        items={session.items}
+                        sessionId={Number(entry.id.replace("div:", "")) || 0}
+                        items={entry.items}
                       />
                     </div>
                   ) : null}
