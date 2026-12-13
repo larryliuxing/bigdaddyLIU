@@ -9,6 +9,11 @@ import {
   CopyPreviousParticipantsButton,
   ParticipantOcrPanel,
 } from "./ParticipantOcrPanel";
+import {
+  AUCTION_ALLIANCES,
+  defaultAuctionAlliance,
+  type AuctionAlliance,
+} from "@/lib/auction/alliance";
 import { asListedQuality, QUALITY_OPTIONS, qualityMeta } from "@/lib/auction/client";
 import { isPinkAuction } from "@/lib/auction/pink";
 
@@ -19,6 +24,8 @@ interface AddAuctionItemFormProps {
   /** Dividend / participant ids from the latest item already in this session. */
   previousMemberIds?: number[];
   previousMemberNames?: string[];
+  /** Alliance on the latest lot. The next lot starts there. */
+  previousAlliance?: AuctionAlliance | null;
 }
 
 export function resolveCopyMemberIds(
@@ -61,9 +68,14 @@ export function AddAuctionItemForm({
   onCreated,
   previousMemberIds = [],
   previousMemberNames = [],
+  previousAlliance = null,
 }: AddAuctionItemFormProps) {
   const [name, setName] = useState("");
   const [quality, setQuality] = useState<ItemQuality>("purple");
+  const [alliance, setAlliance] = useState<AuctionAlliance>(
+    defaultAuctionAlliance(previousAlliance),
+  );
+  const alliancePicked = useRef(false);
   const [startPrice, setStartPrice] = useState(5);
   const [bidIncrement, setBidIncrement] = useState(5);
   const [bidMin, setBidMin] = useState(10);
@@ -99,7 +111,14 @@ export function AddAuctionItemForm({
     setRosterSessionId(sessionId);
     setJustSavedIds([]);
     setCopyNote("");
+    alliancePicked.current = false;
+    setAlliance(defaultAuctionAlliance(previousAlliance));
   }
+
+  useEffect(() => {
+    if (alliancePicked.current) return;
+    setAlliance(defaultAuctionAlliance(previousAlliance));
+  }, [previousAlliance, sessionId]);
 
   const copyIds = resolveCopyMemberIds(
     roster,
@@ -234,6 +253,7 @@ export function AddAuctionItemForm({
           bidMin: isPinkAuction(quality) ? bidMin : null,
           bidMax: isPinkAuction(quality) ? bidMax : null,
           dividendMemberIds: selectedIds,
+          alliance,
         }),
         signal: AbortSignal.timeout(12000),
       });
@@ -244,6 +264,7 @@ export function AddAuctionItemForm({
       }
       const itemId = Number(data?.item?.id);
       setJustSavedIds(selectedIds);
+      alliancePicked.current = false;
       setCopyNote("");
       setName("");
       setQuality("purple");
@@ -492,6 +513,34 @@ export function AddAuctionItemForm({
               emptyLabel="暂无同名成交记录（尚无历史最高/最低/平均价）"
             />
           )}
+        </div>
+        <div className="block space-y-1.5 sm:col-span-2">
+          <span className="text-xs text-[var(--text-muted)]">所属盟</span>
+          <div className="flex flex-wrap gap-2">
+            {AUCTION_ALLIANCES.map((opt) => {
+              const active = alliance === opt.value;
+              return (
+                <button
+                  key={opt.value}
+                  type="button"
+                  className={`rounded-xl border px-3 py-2 text-sm transition ${
+                    active
+                      ? "border-white/35 bg-[#2a3350] text-[var(--accent-gold)]"
+                      : "border-[var(--border-soft)] bg-[#121826] text-[var(--text-muted)]"
+                  }`}
+                  onClick={() => {
+                    alliancePicked.current = true;
+                    setAlliance(opt.value);
+                  }}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+          <p className="text-xs text-[var(--text-muted)]">
+            下一件默认沿用这次选的盟。
+          </p>
         </div>
         <label className="block space-y-1.5 sm:col-span-2">
           <span className="text-xs text-[var(--text-muted)]">拍品颜色</span>

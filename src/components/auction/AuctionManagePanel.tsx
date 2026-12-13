@@ -26,7 +26,9 @@ import {
   AddAuctionItemForm,
   resolveCopyMemberIds,
 } from "./AddAuctionItemForm";
+import { AUCTION_ALLIANCES, type AuctionAlliance } from "@/lib/auction/alliance";
 import { isPinkAuction } from "@/lib/auction/pink";
+import { AllianceTag } from "./AllianceTag";
 import { DividendReportView } from "./DividendReportView";
 import {
   AuctionItemLightbox,
@@ -102,6 +104,7 @@ export function AuctionManagePanel({
   const [editingId, setEditingId] = useState<number | null>(null);
   const [editName, setEditName] = useState("");
   const [editQuality, setEditQuality] = useState<AuctionItem["quality"]>("purple");
+  const [editAlliance, setEditAlliance] = useState<AuctionAlliance>("one");
   const [editStartPrice, setEditStartPrice] = useState(5);
   const [editBidIncrement, setEditBidIncrement] = useState(5);
   const [editBidMin, setEditBidMin] = useState(10);
@@ -411,6 +414,7 @@ export function AuctionManagePanel({
     setEditingId(item.id);
     setEditName(item.name);
     setEditQuality(item.quality);
+    setEditAlliance(item.alliance ?? "one");
     setEditStartPrice(item.startPrice);
     setEditBidIncrement(item.bidIncrement);
     setEditBidMin(item.bidMin ?? item.startPrice);
@@ -446,6 +450,7 @@ export function AuctionManagePanel({
           bidMin: isPinkAuction(editQuality) ? editBidMin : null,
           bidMax: isPinkAuction(editQuality) ? editBidMax : null,
           dividendMemberIds: editMemberIds,
+          alliance: editAlliance,
         }),
       });
       const data = await res.json();
@@ -987,6 +992,7 @@ export function AuctionManagePanel({
                 sessionId={selectedId}
                 previousMemberIds={previousMemberIds}
                 previousMemberNames={latestItem?.dividendMemberNames ?? []}
+                previousAlliance={latestItem?.alliance ?? null}
                 onCreated={() => {
                   setMessage("拍品已添加");
                   void loadDetail(selectedId);
@@ -1077,12 +1083,13 @@ export function AuctionManagePanel({
                             }
                           />
                           <div>
-                            <p className="font-medium">
+                            <p className="flex flex-wrap items-center gap-2 font-medium">
                               <span
                                 className="mr-2 inline-block h-2.5 w-2.5 rounded-full"
                                 style={{ background: q.color }}
                               />
                               {item.name}
+                              <AllianceTag alliance={item.alliance} />
                             </p>
                             <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                               {isPinkAuction(item.quality) ? (
@@ -1205,6 +1212,25 @@ export function AuctionManagePanel({
                                     className="h-2.5 w-2.5 rounded-full"
                                     style={{ background: opt.color }}
                                   />
+                                  {opt.label}
+                                </button>
+                              );
+                            })}
+                          </div>
+                          <div className="flex flex-wrap gap-2 sm:col-span-2">
+                            {AUCTION_ALLIANCES.map((opt) => {
+                              const active = editAlliance === opt.value;
+                              return (
+                                <button
+                                  key={opt.value}
+                                  type="button"
+                                  className={`rounded-lg border px-2 py-1 text-xs ${
+                                    active
+                                      ? "border-white/35 bg-[#2a3350] text-[var(--accent-gold)]"
+                                      : "border-[var(--border-soft)] text-[var(--text-muted)]"
+                                  }`}
+                                  onClick={() => setEditAlliance(opt.value)}
+                                >
                                   {opt.label}
                                 </button>
                               );

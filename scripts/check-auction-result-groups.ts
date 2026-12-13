@@ -27,6 +27,7 @@ function item(
     dividendMemberIds: [],
     dividendMemberNames: [],
     balanceApplied: null,
+    alliance: null,
     bidMin: null,
     bidMax: null,
     voteEndsAt: null,

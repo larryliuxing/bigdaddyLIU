@@ -10,6 +10,7 @@ import {
   groupAuctionResultsByWinner,
   winnerPayBreakdown,
 } from "@/lib/auction/resultGroups";
+import { AllianceTag } from "./AllianceTag";
 import {
   AuctionItemThumb,
   type AuctionItemViewerPayload,
@@ -163,12 +164,15 @@ function ResultItemRow({
             })
           }
         />
-        <span className="truncate">
-          <span
-            className="mr-2 inline-block h-2 w-2 rounded-full"
-            style={{ background: qualityMeta(item.quality).color }}
-          />
-          {item.name}
+        <span className="flex min-w-0 items-center gap-2">
+          <span className="truncate">
+            <span
+              className="mr-2 inline-block h-2 w-2 rounded-full"
+              style={{ background: qualityMeta(item.quality).color }}
+            />
+            {item.name}
+          </span>
+          <AllianceTag alliance={item.alliance} />
         </span>
       </div>
       <span className="shrink-0 tabular-nums text-[var(--text-muted)]">

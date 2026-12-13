@@ -30,6 +30,8 @@ import type {
   MemberRole,
   MemberRow,
 } from "./types";
+import { normalizeAlliance } from "./auction/alliance";
+import type { AuctionAlliance } from "./auction/alliance";
 import {
   DEFAULT_AUCTION_TAX_RATE,
   normalizeAuctionTaxRate,
@@ -488,6 +490,7 @@ function seedIfEmpty(database: Database.Database) {
   ensureColumn(database, "auction_items", "roll_ends_at", "TEXT");
   ensureColumn(database, "auction_items", "ends_at", "TEXT");
   ensureColumn(database, "auction_items", "balance_applied", "REAL");
+  ensureColumn(database, "auction_items", "alliance", "TEXT");
   ensureColumn(
     database,
     "auction_items",
@@ -1432,6 +1435,7 @@ type ItemRow = {
   vote_ends_at: string | null;
   roll_ends_at: string | null;
   balance_applied?: number | null;
+  alliance?: string | null;
   has_image?: number;
   winner_name?: string | null;
 };
@@ -1442,7 +1446,7 @@ const ITEM_COLUMNS = `auction_items.id, auction_items.session_id, auction_items.
   auction_items.winner_member_id, auction_items.sold_price,
   auction_items.activated_at, auction_items.ends_at, auction_items.closed_at, auction_items.bid_min,
   auction_items.bid_max, auction_items.vote_ends_at, auction_items.roll_ends_at,
-  auction_items.balance_applied, auction_items.has_image`;
+  auction_items.balance_applied, auction_items.alliance, auction_items.has_image`;
 
 function toSession(row: SessionRow): AuctionSession {
   return {
@@ -1502,6 +1506,7 @@ function toItem(
     id: row.id,
     sessionId: row.session_id,
     name: row.name,
+    alliance: normalizeAlliance(row.alliance),
     quality: row.quality,
     startPrice: row.start_price,
     bidIncrement: row.bid_increment,
@@ -1863,6 +1868,7 @@ export function reauctionSession(input: {
       dividendMemberIds: item.dividendMemberIds,
       bidMin: item.bidMin,
       bidMax: item.bidMax,
+      alliance: item.alliance ?? "one",
     });
     copyAuctionItemImage(item.id, created.id);
   }
@@ -2280,6 +2286,7 @@ export function createAuctionItem(input: {
   dividendMemberIds: number[];
   bidMin?: number | null;
   bidMax?: number | null;
+  alliance?: AuctionAlliance | null;
 }): AuctionItem {
   const database = ensureDb();
   const maxOrder = database
@@ -2304,8 +2311,8 @@ export function createAuctionItem(input: {
     const result = database
       .prepare(
         `INSERT INTO auction_items
-         (session_id, name, quality, start_price, bid_increment, image_data, has_image, sort_order, current_price, bid_min, bid_max)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         (session_id, name, quality, start_price, bid_increment, image_data, has_image, sort_order, current_price, bid_min, bid_max, alliance)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         input.sessionId,
@@ -2319,6 +2326,7 @@ export function createAuctionItem(input: {
         startPrice,
         bidMin,
         bidMax,
+        normalizeAlliance(input.alliance) ?? "one",
       );
     const id = Number(result.lastInsertRowid);
     for (const memberId of dividendIds) {
@@ -2353,6 +2361,7 @@ export function updateAuctionItem(input: {
   bidMin?: number | null;
   bidMax?: number | null;
   dividendMemberIds?: number[];
+  alliance?: AuctionAlliance | null;
 }): AuctionItem | null {
   const item = getItemById(input.itemId);
   if (!item) return null;
@@ -2372,7 +2381,7 @@ export function updateAuctionItem(input: {
     .prepare(
       `UPDATE auction_items
        SET name = ?, quality = ?, start_price = ?, bid_increment = ?,
-           current_price = ?, bid_min = ?, bid_max = ?
+           current_price = ?, bid_min = ?, bid_max = ?, alliance = ?
        WHERE id = ?`,
     )
     .run(
@@ -2383,6 +2392,7 @@ export function updateAuctionItem(input: {
       startPrice,
       bidMin,
       bidMax,
+      normalizeAlliance(input.alliance) ?? item.alliance ?? "one",
       input.itemId,
     );
 

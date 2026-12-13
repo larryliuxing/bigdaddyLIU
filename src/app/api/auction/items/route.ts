@@ -18,6 +18,7 @@ import {
 } from "@/lib/db";
 import type { ItemQuality } from "@/lib/types";
 import { readJsonBodyCapped } from "@/lib/auction/itemImage";
+import { normalizeAlliance } from "@/lib/auction/alliance";
 import { isPinkAuction } from "@/lib/auction/pink";
 import { buildRoomState } from "@/lib/auction/room";
 
@@ -156,6 +157,7 @@ export async function POST(request: Request) {
       dividendMemberIds,
       bidMin: isPinkAuction(quality) ? bidMin : null,
       bidMax: isPinkAuction(quality) ? bidMax : null,
+      alliance: normalizeAlliance(body?.alliance) ?? "one",
     });
     return NextResponse.json({ item }, { status: 201 });
   } catch (error) {
@@ -246,6 +248,10 @@ export async function PATCH(request: Request) {
     bidMin: isPinkAuction(quality) ? bidMin : null,
     bidMax: isPinkAuction(quality) ? bidMax : null,
     dividendMemberIds,
+    alliance:
+      body?.alliance == null
+        ? existing.alliance
+        : (normalizeAlliance(body.alliance) ?? existing.alliance ?? "one"),
   });
   if (!item) {
     return NextResponse.json(

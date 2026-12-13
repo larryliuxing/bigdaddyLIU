@@ -1,3 +1,6 @@
+import type { AuctionAlliance } from "./auction/alliance";
+
+export type { AuctionAlliance };
 export type MemberRole = "normal" | "officer" | "leader";
 export type MemberStatus = "active" | "exited";
 
@@ -80,6 +83,8 @@ export interface AuctionItem {
   id: number;
   sessionId: number;
   name: string;
+  /** Which guild the lot belongs to. Null on lots listed before this choice existed. */
+  alliance: AuctionAlliance | null;
   quality: ItemQuality;
   startPrice: number;
   bidIncrement: number;

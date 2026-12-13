@@ -15,6 +15,7 @@ import {
 } from "@/lib/auction/client";
 import { GavelIcon, StarIcon } from "@/components/Icons";
 import { DividendReportView } from "./DividendReportView";
+import { AllianceTag } from "./AllianceTag";
 import { AuctionResultsByWinner } from "./AuctionResultsByWinner";
 import {
   AuctionItemLightbox,
@@ -638,6 +639,7 @@ export function AuctionRoom({
                               style={{ background: q.color }}
                             />
                             <span className="min-w-0">{item.name}</span>
+                            <AllianceTag alliance={item.alliance} />
                             {member && (
                               <button
                                 type="button"
