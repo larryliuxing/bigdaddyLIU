@@ -204,6 +204,27 @@ export interface ItemDividendGroup {
   lines: ItemDividendLine[];
 }
 
+export interface MemberBalanceItem {
+  itemName: string;
+  shareAmount: number;
+}
+
+/** One auction's unpaid shares for a member. */
+export interface MemberBalanceSession {
+  sessionId: number;
+  label: string;
+  amount: number;
+  items: MemberBalanceItem[];
+}
+
+export interface MemberBalance {
+  memberId: number;
+  memberName: string;
+  status: "active" | "exited";
+  amount: number;
+  sessions: MemberBalanceSession[];
+}
+
 export interface DividendSummary {
   soldCount: number;
   grossSales: number;

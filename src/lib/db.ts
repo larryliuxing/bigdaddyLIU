@@ -20,6 +20,8 @@ import type {
   GuildFund,
   GuildFundDeletion,
   GuildFundEntry,
+  MemberBalance,
+  MemberBalanceSession,
   ItemQuality,
   ItemCatalogEntry,
   Member,
@@ -53,6 +55,7 @@ import {
   CURRENT_ROSTER_NAMES,
   ROSTER_REPLACE_META_KEY,
 } from "./members/currentRoster";
+import { auctionTaxFundAmount } from "./balance";
 import {
   parseFundAmount,
   parseFundDeposit,
@@ -363,6 +366,28 @@ function seedIfEmpty(database: Database.Database) {
     "TEXT NOT NULL DEFAULT 'in'",
   );
   ensureColumn(database, "guild_fund_entries", "purpose", "TEXT");
+  ensureColumn(database, "guild_fund_entries", "source_key", "TEXT");
+  database.exec(`
+    CREATE TABLE IF NOT EXISTS member_balance_settlements (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      member_id INTEGER NOT NULL,
+      amount REAL NOT NULL,
+      settled_at TEXT NOT NULL DEFAULT (datetime('now')),
+      admin_name TEXT
+    );
+
+    CREATE TABLE IF NOT EXISTS member_balance_settled_sessions (
+      member_id INTEGER NOT NULL,
+      session_id INTEGER NOT NULL,
+      settlement_id INTEGER NOT NULL,
+      amount REAL NOT NULL,
+      PRIMARY KEY (member_id, session_id)
+    );
+
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_guild_fund_source_active
+      ON guild_fund_entries(source_key)
+      WHERE source_key IS NOT NULL AND deleted_at IS NULL;
+  `);
 
   migrateGuildFundLedgerOnce(database);
   wipeRosterAndAuctionsOnce(database);
@@ -3432,10 +3457,84 @@ export function getDividendReport(sessionId: number): DividendReport {
   };
 }
 
+function auctionTaxSourceKey(sessionId: number) {
+  return `auction-tax:${sessionId}`;
+}
+
+function auctionTaxPurpose(sessionId: number) {
+  const session = getSessionById(sessionId);
+  const iso = session?.scheduledStart || session?.startedAt || null;
+  if (!iso) return "拍卖税收";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "拍卖税收";
+  const parts = new Intl.DateTimeFormat("zh-CN", {
+    timeZone: "Asia/Shanghai",
+    month: "numeric",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).formatToParts(date);
+  const get = (type: string) => parts.find((part) => part.type === type)?.value ?? "";
+  const label = `${get("month")}月${get("day")}日 ${get("hour")}:${get("minute")}`;
+  const purpose = `拍卖税收 ${label}`.trim();
+  return purpose.length > 80 ? "拍卖税收" : purpose;
+}
+
+/** Book this session's tax into the guild fund. Recalculating updates the same row. */
+function recordAuctionTaxInFund(
+  sessionId: number,
+  taxTotal: number,
+): number | null {
+  const amount = auctionTaxFundAmount(taxTotal);
+  const database = ensureDb();
+  const sourceKey = auctionTaxSourceKey(sessionId);
+  const existing = database
+    .prepare(
+      `SELECT id FROM guild_fund_entries
+       WHERE source_key = ? AND deleted_at IS NULL`,
+    )
+    .get(sourceKey) as { id: number } | undefined;
+
+  if (amount == null) {
+    if (existing) {
+      database
+        .prepare(
+          `UPDATE guild_fund_entries
+           SET deleted_at = ?, delete_note = ?, deleted_by = ?
+           WHERE id = ? AND deleted_at IS NULL`,
+        )
+        .run(new Date().toISOString(), "重算后这场没有税额", "拍卖", existing.id);
+    }
+    return null;
+  }
+
+  const purpose = auctionTaxPurpose(sessionId);
+  if (existing) {
+    database
+      .prepare(
+        `UPDATE guild_fund_entries
+         SET amount = ?, purpose = ?
+         WHERE id = ? AND deleted_at IS NULL`,
+      )
+      .run(amount, purpose, existing.id);
+    return amount;
+  }
+
+  database
+    .prepare(
+      `INSERT INTO guild_fund_entries
+       (amount, transferred_at, created_by, kind, purpose, source_key)
+       VALUES (?, ?, ?, 'in', ?, ?)`,
+    )
+    .run(amount, new Date().toISOString(), "拍卖", purpose, sourceKey);
+  return amount;
+}
+
 export function calculateDividends(
   sessionId: number,
   taxRateOverride?: number,
-): DividendReport {
+): { report: DividendReport; fundTax: number | null } {
   const session = getSessionById(sessionId);
   if (!session) throw new Error("场次不存在");
   if (session.status !== "ended") {
@@ -3503,12 +3602,16 @@ export function calculateDividends(
   tx();
 
   rebuildSessionDividendTotals(sessionId);
+  const report = getDividendReport(sessionId);
+  const fundTax = recordAuctionTaxInFund(sessionId, report.summary.taxTotal);
   addEvent(
     sessionId,
     "dividend",
-    `已计算分红（税率 ${(taxRate * 100).toFixed(1)}%）`,
+    fundTax != null
+      ? `已计算分红（税率 ${(taxRate * 100).toFixed(1)}%），税额 ${fundTax} 已记入战盟基金`
+      : `已计算分红（税率 ${(taxRate * 100).toFixed(1)}%）`,
   );
-  return getDividendReport(sessionId);
+  return { report, fundTax };
 }
 
 export function setItemDividendMembers(
@@ -3630,6 +3733,156 @@ export function listDividends(
     note: r.note,
     belowThreshold: r.member_id != null ? below.has(r.member_id) : false,
   }));
+}
+
+function balanceSessionLabel(iso: string | null) {
+  if (!iso) return "拍卖";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "拍卖";
+  const parts = new Intl.DateTimeFormat("zh-CN", {
+    timeZone: "Asia/Shanghai",
+    year: "numeric",
+    month: "numeric",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).formatToParts(date);
+  const get = (type: string) => parts.find((part) => part.type === type)?.value ?? "";
+  return `${get("year")}年${get("month")}月${get("day")}日 ${get("hour")}:${get("minute")}`;
+}
+
+type UnsettledShareRow = {
+  member_id: number;
+  session_id: number;
+  share_amount: number;
+  item_name: string;
+  session_at: string | null;
+};
+
+function listUnsettledShareRows(): UnsettledShareRow[] {
+  return ensureDb()
+    .prepare(
+      `SELECT l.member_id, l.session_id, l.share_amount,
+              COALESCE(i.name, '拍品') AS item_name,
+              COALESCE(s.scheduled_start, s.created_at) AS session_at
+       FROM auction_item_dividend_lines l
+       LEFT JOIN auction_items i ON i.id = l.item_id
+       LEFT JOIN auction_sessions s ON s.id = l.session_id
+       WHERE l.member_id IS NOT NULL
+         AND l.is_temporary = 0
+         AND NOT EXISTS (
+           SELECT 1 FROM member_balance_settled_sessions b
+           WHERE b.member_id = l.member_id AND b.session_id = l.session_id
+         )
+       ORDER BY l.member_id ASC, session_at DESC, l.session_id DESC, l.id ASC`,
+    )
+    .all() as UnsettledShareRow[];
+}
+
+function sessionsFromShareRows(rows: UnsettledShareRow[]): MemberBalanceSession[] {
+  const sessions: MemberBalanceSession[] = [];
+  for (const row of rows) {
+    const share = roundMoney(Number(row.share_amount) || 0);
+    let session = sessions.find((item) => item.sessionId === row.session_id);
+    if (!session) {
+      session = {
+        sessionId: row.session_id,
+        label: balanceSessionLabel(row.session_at),
+        amount: 0,
+        items: [],
+      };
+      sessions.push(session);
+    }
+    session.items.push({ itemName: row.item_name, shareAmount: share });
+    session.amount = roundMoney(session.amount + share);
+  }
+  return sessions;
+}
+
+export function listMemberBalances(): MemberBalance[] {
+  const rows = listUnsettledShareRows();
+  const byMember = new Map<number, UnsettledShareRow[]>();
+  for (const row of rows) {
+    const list = byMember.get(row.member_id) ?? [];
+    list.push(row);
+    byMember.set(row.member_id, list);
+  }
+  const members = listMembers({ includeExited: true }).filter(
+    (member) => member.status !== "exited" || byMember.has(member.id),
+  );
+  const balances = members.map((member) => {
+    const sessions = sessionsFromShareRows(byMember.get(member.id) ?? []);
+    const amount = roundMoney(
+      sessions.reduce((sum, session) => sum + session.amount, 0),
+    );
+    return {
+      memberId: member.id,
+      memberName: member.name,
+      status: member.status === "exited" ? ("exited" as const) : ("active" as const),
+      amount,
+      sessions,
+    };
+  });
+  balances.sort((a, b) => b.amount - a.amount || a.memberName.localeCompare(b.memberName, "zh"));
+  return balances;
+}
+
+export function getMemberBalance(memberId: number): MemberBalance | null {
+  const member = getMemberById(memberId);
+  if (!member) return null;
+  const found = listMemberBalances().find(
+    (balance) => balance.memberId === memberId,
+  );
+  if (found) return found;
+  return {
+    memberId: member.id,
+    memberName: member.name,
+    status: member.status === "exited" ? "exited" : "active",
+    amount: 0,
+    sessions: [],
+  };
+}
+
+export function settleMemberBalance(
+  memberId: number,
+  adminName: string,
+): MemberBalance {
+  const current = getMemberBalance(memberId);
+  if (!current) throw new Error("成员不存在");
+  if (current.amount < 0.005 || current.sessions.length === 0) {
+    throw new Error("没有未结算的分红");
+  }
+  const database = ensureDb();
+  const tx = database.transaction(() => {
+    const info = database
+      .prepare(
+        `INSERT INTO member_balance_settlements (member_id, amount, admin_name)
+         VALUES (?, ?, ?)`,
+      )
+      .run(memberId, current.amount, adminName.trim() || "管理员");
+    const settlementId = Number(info.lastInsertRowid);
+    const insert = database.prepare(
+      `INSERT INTO member_balance_settled_sessions
+       (member_id, session_id, settlement_id, amount)
+       VALUES (?, ?, ?, ?)`,
+    );
+    for (const session of current.sessions) {
+      insert.run(memberId, session.sessionId, settlementId, session.amount);
+    }
+  });
+  try {
+    tx();
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "";
+    if (message.includes("UNIQUE") || message.includes("PRIMARY")) {
+      throw new Error("已经结算过了");
+    }
+    throw error;
+  }
+  const next = getMemberBalance(memberId);
+  if (!next) throw new Error("成员不存在");
+  return next;
 }
 
 export function matchNamesFromText(text: string): {
@@ -3935,12 +4188,14 @@ export function updateGuildFundEntry(input: {
   const database = ensureDb();
   const existing = database
     .prepare(
-      `SELECT kind FROM guild_fund_entries WHERE id = ? AND deleted_at IS NULL`,
+      `SELECT kind, purpose FROM guild_fund_entries WHERE id = ? AND deleted_at IS NULL`,
     )
-    .get(input.id) as { kind: string | null } | undefined;
+    .get(input.id) as { kind: string | null; purpose: string | null } | undefined;
   if (!existing) return null;
   const purpose =
-    existing.kind === "out" ? parseFundNote(input.purpose) : null;
+    existing.kind === "out"
+      ? parseFundNote(input.purpose)
+      : existing.purpose?.trim() || null;
   if (existing.kind === "out" && !purpose) {
     throw new Error("invalid fund purpose");
   }

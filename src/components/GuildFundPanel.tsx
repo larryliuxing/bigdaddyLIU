@@ -376,8 +376,15 @@ export function GuildFundPanel({
                       </div>
                     ) : (
                       <div className="flex items-center justify-between gap-3">
-                        <span className="text-[var(--text-muted)]">
-                          {formatFundUpdatedAt(entry.transferredAt)}
+                        <span className="min-w-0 text-[var(--text-muted)]">
+                          <span className="block">
+                            {formatFundUpdatedAt(entry.transferredAt)}
+                          </span>
+                          {entry.purpose ? (
+                            <span className="mt-0.5 block text-xs">
+                              {entry.purpose}
+                            </span>
+                          ) : null}
                         </span>
                         <span className="flex items-center gap-3">
                           <span className="font-semibold tabular-nums text-[var(--accent-gold)]">

@@ -75,10 +75,11 @@ export async function POST(request: Request) {
         );
       }
       if (session.status === "ended") {
-        const report = calculateDividends(session.id, taxRate);
+        const { report, fundTax } = calculateDividends(session.id, taxRate);
         return NextResponse.json({
           session: report.session,
           report,
+          fundTax,
           room: buildRoomState(session.id, { lite: true }),
         });
       }
@@ -101,9 +102,10 @@ export async function POST(request: Request) {
           { status: 400 },
         );
       }
-      const report = calculateDividends(session.id, taxRate);
+      const { report, fundTax } = calculateDividends(session.id, taxRate);
       return NextResponse.json({
         report,
+        fundTax,
         dividends: report.totals,
         session,
         room: buildRoomState(session.id, { lite: true }),

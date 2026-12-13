@@ -122,6 +122,21 @@ export function ChevronRightIcon() {
   );
 }
 
+export function BalanceIcon() {
+  return (
+    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden>
+      <circle cx="12" cy="12" r="8" fill="#e8c15a" />
+      <circle cx="12" cy="12" r="5" stroke="#b8862a" strokeWidth="1.4" />
+      <path
+        d="M12 8.5v7M10.2 10.2c.4-.7 1.1-1 1.8-1 1.1 0 1.8.6 1.8 1.4 0 .9-.8 1.3-1.8 1.5-1 .2-1.8.6-1.8 1.5 0 .8.7 1.4 1.8 1.4.7 0 1.4-.3 1.8-1"
+        stroke="#7a5a16"
+        strokeWidth="1.3"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
 export function FundIcon() {
   return (
     <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden>

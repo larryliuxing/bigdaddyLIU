@@ -179,7 +179,7 @@ export function AdminPanel({
   return (
     <div className="app-shell">
       <div className="app-frame" style={{ width: "min(100%, 720px)" }}>
-        <header className="animate-fade-up flex items-start justify-between gap-3">
+        <header className="animate-fade-up">
           <div>
             <p className="text-sm text-[var(--text-muted)]">后台管理</p>
             <h1 className="mt-1 text-2xl font-bold">成员账户</h1>
@@ -188,50 +188,57 @@ export function AdminPanel({
               均仅可在此后台管理。游戏内改名后可在下方改注册名。战盟基金在「战盟基金」页按转入、转出记账。
             </p>
           </div>
-          <div className="flex gap-2">
+          <div className="mt-4 flex flex-wrap gap-2">
             <button
               type="button"
-              className="btn-ghost text-sm"
+              className="btn-ghost whitespace-nowrap text-sm"
               onClick={() => router.push("/auction/manage")}
             >
               拍卖物品
             </button>
             <button
               type="button"
-              className="btn-ghost text-sm"
+              className="btn-ghost whitespace-nowrap text-sm"
               onClick={() => router.push("/admin/boss")}
             >
               BOSS 设置
             </button>
             <button
               type="button"
-              className="btn-ghost text-sm"
+              className="btn-ghost whitespace-nowrap text-sm"
               onClick={() => router.push("/admin/leaderboard")}
             >
               排行榜设置
             </button>
             <button
               type="button"
-              className="btn-ghost text-sm"
+              className="btn-ghost whitespace-nowrap text-sm"
+              onClick={() => router.push("/admin/balances")}
+            >
+              分红余额
+            </button>
+            <button
+              type="button"
+              className="btn-ghost whitespace-nowrap text-sm"
               onClick={() => router.push("/fund")}
             >
               战盟基金
             </button>
             <button
               type="button"
-              className="btn-ghost text-sm"
+              className="btn-ghost whitespace-nowrap text-sm"
               onClick={() => router.push("/home")}
             >
               成员首页
             </button>
             <button
               type="button"
-              className="btn-ghost text-sm"
+              className="btn-ghost whitespace-nowrap text-sm"
               onClick={() => router.push("/?switch=1")}
             >
               切换身份
             </button>
-            <button type="button" className="btn-ghost text-sm" onClick={logout}>
+            <button type="button" className="btn-ghost whitespace-nowrap text-sm" onClick={logout}>
               退出
             </button>
           </div>
@@ -303,7 +310,7 @@ export function AdminPanel({
                           </button>
                           <button
                             type="button"
-                            className="btn-ghost text-sm"
+                            className="btn-ghost whitespace-nowrap text-sm"
                             onClick={cancelRename}
                             disabled={renaming}
                           >
@@ -324,14 +331,14 @@ export function AdminPanel({
                     <div className="flex flex-wrap items-center gap-2">
                       <button
                         type="button"
-                        className="btn-ghost text-sm"
+                        className="btn-ghost whitespace-nowrap text-sm"
                         onClick={() => startRename(member.id, member.name)}
                       >
                         改名
                       </button>
                       <button
                         type="button"
-                        className="btn-ghost text-sm"
+                        className="btn-ghost whitespace-nowrap text-sm"
                         onClick={() => resetPassword(member.id)}
                       >
                         重置密码
@@ -395,7 +402,7 @@ export function AdminPanel({
                             </button>
                             <button
                               type="button"
-                              className="btn-ghost text-sm"
+                              className="btn-ghost whitespace-nowrap text-sm"
                               onClick={cancelRename}
                               disabled={renaming}
                             >
@@ -421,14 +428,14 @@ export function AdminPanel({
                       <div className="flex flex-wrap items-center gap-2">
                         <button
                           type="button"
-                          className="btn-ghost text-sm"
+                          className="btn-ghost whitespace-nowrap text-sm"
                           onClick={() => startRename(member.id, member.name)}
                         >
                           改名
                         </button>
                         <button
                           type="button"
-                          className="btn-ghost text-sm"
+                          className="btn-ghost whitespace-nowrap text-sm"
                           onClick={() => restoreMember(member.id, member.name)}
                         >
                           恢复在盟

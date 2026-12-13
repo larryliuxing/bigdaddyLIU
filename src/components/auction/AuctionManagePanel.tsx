@@ -495,7 +495,12 @@ export function AuctionManagePanel({
         return;
       }
       applyDividendPayload(data);
-      setMessage("分红已按拍品留存；可在单项增删成员，总表自动汇总");
+      const fundTax = Number(data.fundTax);
+      setMessage(
+        Number.isFinite(fundTax) && fundTax >= 1
+          ? `分红已记入每人余额，税额 ${fundTax.toLocaleString("zh-CN")} 已转入战盟基金`
+          : "分红已记入每人余额",
+      );
     } catch {
       setError("网络错误");
     } finally {
