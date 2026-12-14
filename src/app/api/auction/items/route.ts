@@ -20,6 +20,7 @@ import type { ItemQuality } from "@/lib/types";
 import { readJsonBodyCapped } from "@/lib/auction/itemImage";
 import { normalizeAlliance } from "@/lib/auction/alliance";
 import { isPinkAuction } from "@/lib/auction/pink";
+import { ANONYMOUS_BIDDER } from "@/lib/auction/bidderPrivacy";
 import { buildRoomState } from "@/lib/auction/room";
 
 export const runtime = "nodejs";
@@ -49,9 +50,12 @@ export async function GET(request: Request) {
     : getLatestSession();
 
   const items = session ? listItems(session.id, { includeImages: false }) : [];
+  const hideNames = session != null && session.status !== "ended";
   const statsMap = mapPriceStatsByNames(items.map((i) => i.name));
   const withStats = items.map((item) => ({
     ...item,
+    winnerName:
+      hideNames && item.winnerMemberId ? ANONYMOUS_BIDDER : item.winnerName,
     priceStats: statsMap.get(normalizeItemNameKey(item.name)) ?? null,
   }));
 

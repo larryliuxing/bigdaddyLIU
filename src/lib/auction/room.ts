@@ -2,6 +2,7 @@ import {
   attachPinkRoomFields,
   getAuctionSettings,
   getDividendReport,
+  getMemberById,
   getPublicAuctionSession,
   getSessionById,
   isDividendsCalculated,
@@ -9,11 +10,16 @@ import {
   listDividends,
   listEvents,
   listItems,
+  listMembers,
   mapLeadingBidders,
   mapPriceStatsByNames,
   maybeAutoProgress,
   normalizeItemNameKey,
 } from "@/lib/db";
+import {
+  ANONYMOUS_BIDDER,
+  maskAuctionEventMessage,
+} from "./bidderPrivacy";
 import type { AuctionItem, AuctionRoomState } from "@/lib/types";
 import {
   itemClockIso,
@@ -56,6 +62,22 @@ function withLeadingBidders(
       leadingBidderName: lead?.memberName ?? null,
     };
   });
+}
+
+function anonymizeLiveItems<T extends AuctionItem>(items: T[]): T[] {
+  return items.map((item) => ({
+    ...item,
+    leadingBidderName: item.leadingBidderId ? ANONYMOUS_BIDDER : null,
+    winnerName: item.winnerMemberId ? ANONYMOUS_BIDDER : item.winnerName,
+    standingBids: item.standingBids?.map((bid) => ({
+      ...bid,
+      memberName: ANONYMOUS_BIDDER,
+    })),
+    rolls: item.rolls?.map((row) => ({
+      ...row,
+      memberName: ANONYMOUS_BIDDER,
+    })),
+  }));
 }
 
 function withPriceStats(items: AuctionItem[]): AuctionItem[] {
@@ -149,16 +171,50 @@ export function buildRoomState(
     ? isDividendsCalculated(session.id)
     : false;
 
+  const hideBidderNames = session != null && session.status !== "ended";
+  let publicItems = clockedItems;
+  let publicEvents = session ? listEvents(session.id, 120) : [];
+  let publicBids = session ? listBids(session.id, 20) : [];
+  if (hideBidderNames) {
+    const selfName =
+      options.viewerMemberId != null
+        ? (getMemberById(options.viewerMemberId)?.name ?? null)
+        : null;
+    const rosterNames = listMembers({ includeExited: true }).map(
+      (member) => member.name,
+    );
+    publicItems = anonymizeLiveItems(clockedItems);
+    publicEvents = publicEvents.map((event) => ({
+      ...event,
+      message: maskAuctionEventMessage(event.message, rosterNames, selfName),
+    }));
+    publicBids = publicBids.map((bid) => ({
+      ...bid,
+      memberName: ANONYMOUS_BIDDER,
+    }));
+  }
+
   return {
     settings,
     session,
-    items: clockedItems,
-    activeItems,
-    activeItem,
+    items: publicItems,
+    activeItems: publicItems.filter(
+      (item) =>
+        item.status === "active" ||
+        item.status === "voting" ||
+        item.status === "rolling",
+    ),
+    activeItem:
+      publicItems.find(
+        (item) =>
+          item.status === "active" ||
+          item.status === "voting" ||
+          item.status === "rolling",
+      ) ?? null,
     minNextBids,
     minNextBid: activeItem ? (minNextBids[activeItem.id] ?? null) : null,
-    recentEvents: session ? listEvents(session.id, 120) : [],
-    recentBids: session ? listBids(session.id, 20) : [],
+    recentEvents: publicEvents,
+    recentBids: publicBids,
     serverNow: new Date().toISOString(),
     remainingSeconds,
     remainingLabel,

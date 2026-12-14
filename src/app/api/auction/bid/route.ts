@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireMemberSession } from "@/lib/auth";
 import { getPublicAuctionSession, placeBid } from "@/lib/db";
+import { anonymousBidderLabel } from "@/lib/auction/bidderPrivacy";
 import { buildRoomState } from "@/lib/auction/room";
 
 export const runtime = "nodejs";
@@ -36,7 +37,19 @@ export async function POST(request: Request) {
     });
     // Lite room: no base64 images — client merges cached images for instant UI.
     return NextResponse.json({
-      ...result,
+      bid: {
+        ...result.bid,
+        memberName: anonymousBidderLabel(true),
+      },
+      item: {
+        ...result.item,
+        leadingBidderName: result.item.leadingBidderId
+          ? anonymousBidderLabel(result.item.leadingBidderId === member.id)
+          : null,
+        winnerName: result.item.winnerMemberId
+          ? anonymousBidderLabel(result.item.winnerMemberId === member.id)
+          : result.item.winnerName,
+      },
       room: buildRoomState(session.id, {
         lite: true,
         viewerMemberId: member.id,

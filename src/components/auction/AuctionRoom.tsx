@@ -24,6 +24,7 @@ import {
 } from "./AuctionItemImage";
 import { ItemPriceStatsLine } from "./ItemPriceStatsLine";
 import { ITEM_LAST_MINUTE_MS } from "@/lib/auction/itemClock";
+import { anonymousBidderLabel } from "@/lib/auction/bidderPrivacy";
 import { isPinkAuction } from "@/lib/auction/pink";
 import {
   buildNowPlayingDanmaku,
@@ -302,7 +303,7 @@ export function AuctionRoom({
                   ? Math.max(item.currentPrice, amount)
                   : amount,
                 leadingBidderId: member.id,
-                leadingBidderName: member.name,
+                leadingBidderName: anonymousBidderLabel(true),
                 standingBids: pink
                   ? [
                       ...(item.standingBids ?? []).filter(
@@ -310,7 +311,7 @@ export function AuctionRoom({
                       ),
                       {
                         memberId: member.id,
-                        memberName: member.name,
+                        memberName: anonymousBidderLabel(true),
                         amount,
                       },
                     ].sort((a, b) => b.amount - a.amount || a.memberId - b.memberId)
@@ -363,9 +364,7 @@ export function AuctionRoom({
       setRoom((prev) => mergeAuctionRoom(prev, data.room));
       setRemaining(data.room.remainingSeconds);
       setToast(
-        data.bid?.memberName
-          ? `${data.bid.memberName} 出价 ¥${data.bid.amount}`
-          : "出价成功",
+        data.bid?.amount != null ? `你出价 ¥${data.bid.amount}` : "出价成功",
       );
       // Tiny beep only for normal bids; high tiers use fanfare via event sync
       if (!(data.bid?.amount > 300)) playBidSound();
@@ -624,7 +623,7 @@ export function AuctionRoom({
                           ...payload,
                           detail: `当前 ¥${item.currentPrice}${
                             item.leadingBidderName
-                              ? ` · ${item.leadingBidderName}`
+                              ? ` · ${anonymousBidderLabel(isMine)}`
                               : ""
                           }`,
                         })
@@ -705,8 +704,7 @@ export function AuctionRoom({
                                     : "font-medium text-[var(--text-primary)]"
                                 }
                               >
-                                {item.leadingBidderName}
-                                {isMine ? "（我）" : ""}
+                                {anonymousBidderLabel(isMine)}
                               </span>
                             </>
                           ) : (
@@ -726,8 +724,7 @@ export function AuctionRoom({
                                       : ""
                                   }
                                 >
-                                  {bid.memberName}
-                                  {member?.id === bid.memberId ? "（我）" : ""}
+                                  {anonymousBidderLabel(member?.id === bid.memberId)}
                                 </span>
                                 {" · "}¥{bid.amount}
                               </li>
@@ -818,7 +815,8 @@ export function AuctionRoom({
                                       votePink(item.id, bid.memberId)
                                     }
                                   >
-                                    {bid.memberName} ¥{bid.amount}
+                                    {anonymousBidderLabel(member?.id === bid.memberId)}{" "}
+                                    ¥{bid.amount}
                                     {mine ? " · 已选" : ""}
                                   </button>
                                 );
@@ -842,7 +840,8 @@ export function AuctionRoom({
                           <ul className="text-sm text-[var(--text-muted)]">
                             {(item.rolls ?? []).map((row) => (
                               <li key={row.memberId}>
-                                {row.memberName}：{row.points} 点
+                                {anonymousBidderLabel(member?.id === row.memberId)}
+                                ：{row.points} 点
                               </li>
                             ))}
                           </ul>

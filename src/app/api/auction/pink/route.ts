@@ -1,7 +1,29 @@
 import { NextResponse } from "next/server";
 import { requireMemberSession } from "@/lib/auth";
 import { castPinkVote, getPublicAuctionSession, rollPinkPoints } from "@/lib/db";
+import { anonymousBidderLabel } from "@/lib/auction/bidderPrivacy";
 import { buildRoomState } from "@/lib/auction/room";
+import type { AuctionItem } from "@/lib/types";
+
+function maskLiveItemNames(item: AuctionItem, viewerMemberId: number): AuctionItem {
+  return {
+    ...item,
+    leadingBidderName: item.leadingBidderId
+      ? anonymousBidderLabel(item.leadingBidderId === viewerMemberId)
+      : null,
+    winnerName: item.winnerMemberId
+      ? anonymousBidderLabel(item.winnerMemberId === viewerMemberId)
+      : item.winnerName,
+    standingBids: item.standingBids?.map((bid) => ({
+      ...bid,
+      memberName: anonymousBidderLabel(bid.memberId === viewerMemberId),
+    })),
+    rolls: item.rolls?.map((row) => ({
+      ...row,
+      memberName: anonymousBidderLabel(row.memberId === viewerMemberId),
+    })),
+  };
+}
 
 export const runtime = "nodejs";
 
@@ -35,7 +57,7 @@ export async function POST(request: Request) {
         candidateMemberId: candidateId,
       });
       return NextResponse.json({
-        item,
+        item: maskLiveItemNames(item, member.id),
         room: buildRoomState(session.id, {
           lite: true,
           viewerMemberId: member.id,
@@ -47,7 +69,7 @@ export async function POST(request: Request) {
       const result = rollPinkPoints({ itemId, memberId: member.id });
       return NextResponse.json({
         points: result.points,
-        item: result.item,
+        item: maskLiveItemNames(result.item, member.id),
         room: buildRoomState(session.id, {
           lite: true,
           viewerMemberId: member.id,
