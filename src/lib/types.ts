@@ -233,6 +233,10 @@ export interface MemberBalance {
   memberName: string;
   status: "active" | "exited";
   amount: number;
+  /** hold = keep the money for later purchases. transfer = pay out via Alipay/WeChat. unset = not chosen. */
+  payoutNote: "hold" | "transfer" | "unset";
+  /** Filled only when payoutNote is transfer. */
+  payoutAccount: string | null;
   sessions: MemberBalanceSession[];
 }
 

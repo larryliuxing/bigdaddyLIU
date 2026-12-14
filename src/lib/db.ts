@@ -31,6 +31,12 @@ import type {
   MemberRow,
 } from "./types";
 import { normalizeAlliance } from "./auction/alliance";
+import {
+  BALANCE_NOTE_ACCOUNT_MAX,
+  normalizeBalancePayoutAccount,
+  normalizeBalancePayoutNote,
+  type BalancePayoutNoteKind,
+} from "./balance/payoutNote";
 import type { AuctionAlliance } from "./auction/alliance";
 import {
   DEFAULT_AUCTION_TAX_RATE,
@@ -467,6 +473,8 @@ function seedIfEmpty(database: Database.Database) {
     "TEXT NOT NULL DEFAULT 'active'",
   );
   ensureColumn(database, "members", "exited_at", "TEXT");
+  ensureColumn(database, "members", "balance_note", "TEXT");
+  ensureColumn(database, "members", "balance_note_account", "TEXT");
   replaceGuildRosterOnce(database);
 
   ensureColumn(database, "bosses", "drops_image", "TEXT");
@@ -4031,6 +4039,65 @@ function sessionsFromShareRows(rows: UnsettledShareRow[]): MemberBalanceSession[
   return sessions;
 }
 
+function loadBalanceNotes(): Map<
+  number,
+  { note: BalancePayoutNoteKind; account: string | null }
+> {
+  const rows = ensureDb()
+    .prepare(
+      `SELECT id, balance_note, balance_note_account FROM members`,
+    )
+    .all() as Array<{
+    id: number;
+    balance_note: string | null;
+    balance_note_account: string | null;
+  }>;
+  const notes = new Map<
+    number,
+    { note: BalancePayoutNoteKind; account: string | null }
+  >();
+  for (const row of rows) {
+    const note = normalizeBalancePayoutNote(row.balance_note);
+    const account = normalizeBalancePayoutAccount(row.balance_note_account);
+    notes.set(row.id, {
+      note,
+      account: note === "transfer" && account ? account : null,
+    });
+  }
+  return notes;
+}
+
+export function setMemberBalanceNote(
+  memberId: number,
+  note: unknown,
+  account: unknown,
+): { payoutNote: BalancePayoutNoteKind; payoutAccount: string | null } {
+  const member = getMemberById(memberId);
+  if (!member) throw new Error("成员不存在");
+  if (member.status === "exited") throw new Error("该成员已清退");
+  const kind = normalizeBalancePayoutNote(note);
+  let stored: string | null = null;
+  let storedAccount: string | null = null;
+  if (kind === "hold") {
+    stored = "hold";
+  } else if (kind === "transfer") {
+    const cleaned = normalizeBalancePayoutAccount(account);
+    if (!cleaned) throw new Error("请填写支付宝账号或微信");
+    if (cleaned.length > BALANCE_NOTE_ACCOUNT_MAX) throw new Error("账号太长");
+    stored = "transfer";
+    storedAccount = cleaned;
+  }
+  ensureDb()
+    .prepare(
+      `UPDATE members SET balance_note = ?, balance_note_account = ? WHERE id = ?`,
+    )
+    .run(stored, storedAccount, memberId);
+  return {
+    payoutNote: kind === "hold" || kind === "transfer" ? kind : "unset",
+    payoutAccount: storedAccount,
+  };
+}
+
 export function listMemberBalances(): MemberBalance[] {
   const rows = listUnsettledShareRows();
   const byMember = new Map<number, UnsettledShareRow[]>();
@@ -4043,6 +4110,7 @@ export function listMemberBalances(): MemberBalance[] {
     (member) => member.status !== "exited" || byMember.has(member.id),
   );
   const paid = loadBalancePaymentSums();
+  const notes = loadBalanceNotes();
   const balances = members.map((member) => {
     const sessions = consumeBalancePayments(
       member.id,
@@ -4052,11 +4120,14 @@ export function listMemberBalances(): MemberBalance[] {
     const amount = roundMoney(
       sessions.reduce((sum, session) => sum + session.amount, 0),
     );
+    const note = notes.get(member.id);
     return {
       memberId: member.id,
       memberName: member.name,
       status: member.status === "exited" ? ("exited" as const) : ("active" as const),
       amount,
+      payoutNote: note?.note ?? "unset",
+      payoutAccount: note?.account ?? null,
       sessions,
     };
   });
@@ -4071,11 +4142,14 @@ export function getMemberBalance(memberId: number): MemberBalance | null {
     (balance) => balance.memberId === memberId,
   );
   if (found) return found;
+  const note = loadBalanceNotes().get(memberId);
   return {
     memberId: member.id,
     memberName: member.name,
     status: member.status === "exited" ? "exited" : "active",
     amount: 0,
+    payoutNote: note?.note ?? "unset",
+    payoutAccount: note?.account ?? null,
     sessions: [],
   };
 }

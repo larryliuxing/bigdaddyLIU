@@ -3,6 +3,7 @@ import { getAdminSession, getMemberSession } from "@/lib/auth";
 import {
   getMemberBalance,
   listMemberBalances,
+  setMemberBalanceNote,
   settleMemberBalance,
 } from "@/lib/db";
 
@@ -31,11 +32,26 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
+  const body = await request.json().catch(() => null);
+  if (String(body?.action ?? "") === "note") {
+    const member = await getMemberSession();
+    if (!member) {
+      return NextResponse.json({ error: "请先登录" }, { status: 401 });
+    }
+    try {
+      setMemberBalanceNote(member.id, body?.note, body?.account);
+      const balance = getMemberBalance(member.id);
+      return NextResponse.json({ ok: true, balance });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "保存失败";
+      return NextResponse.json({ error: message }, { status: 400 });
+    }
+  }
+
   const admin = await getAdminSession();
   if (!admin) {
     return NextResponse.json({ error: "需要管理员登录" }, { status: 401 });
   }
-  const body = await request.json().catch(() => null);
   const memberId = Number(body?.memberId);
   if (!(memberId > 0)) {
     return NextResponse.json({ error: "请选择成员" }, { status: 400 });

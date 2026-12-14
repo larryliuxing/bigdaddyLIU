@@ -8,6 +8,16 @@ import type {
   MemberBalanceSession,
 } from "@/lib/types";
 import { filterBalancesByQuery, formatBalanceAmount } from "@/lib/balance";
+import {
+  BALANCE_NOTE_HOLD,
+  BALANCE_NOTE_HOLD_LABEL,
+  BALANCE_NOTE_TRANSFER,
+  BALANCE_NOTE_TRANSFER_LABEL,
+  BALANCE_NOTE_UNSET,
+  BALANCE_NOTE_UNSET_LABEL,
+  adminBalanceNoteText,
+  type BalancePayoutNoteKind,
+} from "@/lib/balance/payoutNote";
 
 const scrollClass =
   "mt-4 max-h-[28rem] space-y-2 overflow-y-scroll overscroll-contain rounded-2xl border border-[var(--border-soft)] bg-[rgba(18,22,34,0.95)] p-2";
@@ -49,8 +59,51 @@ export function MemberBalancePanel({
   ledger: MemberBalanceLedgerEntry[];
 }) {
   const router = useRouter();
-  const balance = initialBalance;
+  const [balance, setBalance] = useState(initialBalance);
   const [openId, setOpenId] = useState<string | null>(null);
+  const [note, setNote] = useState<BalancePayoutNoteKind>(
+    initialBalance.payoutNote,
+  );
+  const [account, setAccount] = useState(initialBalance.payoutAccount ?? "");
+  const [savingNote, setSavingNote] = useState(false);
+  const [noteError, setNoteError] = useState("");
+  const [noteMessage, setNoteMessage] = useState("");
+
+  async function saveNote() {
+    setNoteError("");
+    setNoteMessage("");
+    if (note === BALANCE_NOTE_TRANSFER && !account.trim()) {
+      setNoteError("请填写支付宝账号或微信");
+      return;
+    }
+    setSavingNote(true);
+    try {
+      const res = await fetch("/api/balance", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "note",
+          note,
+          account: note === BALANCE_NOTE_TRANSFER ? account : "",
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setNoteError(typeof data.error === "string" ? data.error : "保存失败");
+        return;
+      }
+      if (data.balance) {
+        setBalance(data.balance);
+        setNote(data.balance.payoutNote);
+        setAccount(data.balance.payoutAccount ?? "");
+      }
+      setNoteMessage("备注已保存，管理员结算时能看到");
+    } catch {
+      setNoteError("网络错误");
+    } finally {
+      setSavingNote(false);
+    }
+  }
 
   return (
     <div className="app-shell">
@@ -75,6 +128,60 @@ export function MemberBalancePanel({
         <p className="mt-2 text-sm text-[var(--text-muted)]">
           分红转入、拍卖抵扣和结清都记在下面。点分红可以看分到的装备。以前的拍卖不计入。
         </p>
+        <fieldset className="mt-5 rounded-2xl border border-[var(--border-soft)] bg-[rgba(18,22,34,0.95)] px-4 py-3">
+          <legend className="px-1 text-sm font-medium">给管理员的备注</legend>
+          <div className="mt-2 space-y-2 text-sm">
+            {(
+              [
+                [BALANCE_NOTE_HOLD, BALANCE_NOTE_HOLD_LABEL],
+                [BALANCE_NOTE_TRANSFER, BALANCE_NOTE_TRANSFER_LABEL],
+                [BALANCE_NOTE_UNSET, BALANCE_NOTE_UNSET_LABEL],
+              ] as const
+            ).map(([id, label]) => (
+              <label key={id} className="flex items-start gap-2">
+                <input
+                  type="radio"
+                  name="balance-note"
+                  value={id}
+                  className="mt-1"
+                  checked={note === id}
+                  onChange={() => {
+                    setNote(id);
+                    setNoteError("");
+                    setNoteMessage("");
+                  }}
+                />
+                <span>{label}</span>
+              </label>
+            ))}
+          </div>
+          {note === BALANCE_NOTE_TRANSFER ? (
+            <input
+              className="field mt-3 !py-2 text-sm"
+              value={account}
+              onChange={(event) => setAccount(event.target.value)}
+              placeholder="支付宝账号或微信"
+              aria-label="支付宝账号或微信"
+              autoComplete="off"
+              maxLength={40}
+            />
+          ) : null}
+          <div className="mt-3 flex items-center gap-3">
+            <button
+              type="button"
+              className="btn-primary !w-auto px-4"
+              disabled={savingNote}
+              onClick={() => void saveNote()}
+            >
+              {savingNote ? "保存中…" : "保存备注"}
+            </button>
+            {noteError ? (
+              <p className="text-sm text-[var(--accent-crimson)]">{noteError}</p>
+            ) : noteMessage ? (
+              <p className="text-sm text-emerald-400">{noteMessage}</p>
+            ) : null}
+          </div>
+        </fieldset>
         {ledger.length === 0 ? (
           <p className="mt-6 text-sm text-[var(--text-muted)]">
             还没有余额记录。
@@ -261,6 +368,12 @@ export function AdminBalancePanel({
                       </p>
                       <p className="text-sm font-semibold tabular-nums text-[var(--accent-gold)]">
                         {formatBalanceAmount(person.amount)}
+                      </p>
+                      <p className="mt-0.5 text-xs leading-snug text-[var(--text-muted)]">
+                        {adminBalanceNoteText(
+                          person.payoutNote,
+                          person.payoutAccount,
+                        )}
                       </p>
                     </button>
                     <button
