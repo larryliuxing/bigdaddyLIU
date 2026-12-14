@@ -50,6 +50,7 @@ import {
   pickUnusedRoll,
   resolvePinkContest,
 } from "./auction/pink";
+import { auctionDurationError } from "./auction/duration";
 import {
   applyLastMinuteExtend,
   itemIsDue,
@@ -1572,6 +1573,10 @@ export function updateAuctionSettings(data: {
   bidExtensionSeconds?: number;
 }): AuctionSettings {
   const current = getAuctionSettings();
+  if (data.durationMinutes != null) {
+    const durationError = auctionDurationError(data.durationMinutes);
+    if (durationError) throw new Error(durationError);
+  }
   ensureDb()
     .prepare(
       `UPDATE auction_settings
@@ -1675,6 +1680,8 @@ export function createDraftSession(input?: {
 }): AuctionSession {
   const settings = getAuctionSettings();
   const duration = input?.durationMinutes ?? settings.durationMinutes;
+  const durationError = auctionDurationError(duration);
+  if (durationError) throw new Error(durationError);
   const taxRate = normalizeAuctionTaxRate(
     input?.taxRate,
     DEFAULT_AUCTION_TAX_RATE,
@@ -1726,6 +1733,9 @@ export function updateSessionSchedule(
   if (!session || session.status === "live" || session.status === "ended") {
     return null;
   }
+  const duration = data.durationMinutes ?? session.durationMinutes;
+  const durationError = auctionDurationError(duration);
+  if (durationError) throw new Error(durationError);
 
   let status: AuctionSessionStatus = "draft";
   if (data.scheduledStart) {
@@ -1745,7 +1755,7 @@ export function updateSessionSchedule(
     )
     .run(
       data.scheduledStart,
-      data.durationMinutes ?? session.durationMinutes,
+      duration,
       normalizeAuctionTaxRate(data.taxRate, session.taxRate),
       data.note ?? session.note,
       status,
@@ -1838,9 +1848,8 @@ export function reauctionSession(input: {
   if (!Number.isFinite(startMs)) throw new Error("请设置开始时间");
 
   const duration = input.durationMinutes ?? source.durationMinutes;
-  if (!(duration >= 5) || !(duration <= 180)) {
-    throw new Error("时长需在 5–180 分钟");
-  }
+  const durationError = auctionDurationError(duration);
+  if (durationError) throw new Error(durationError);
 
   const wanted = [
     ...new Set(input.itemIds.map(Number).filter((id) => id > 0)),

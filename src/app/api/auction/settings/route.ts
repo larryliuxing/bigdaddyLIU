@@ -28,33 +28,40 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ error: "无效请求" }, { status: 400 });
   }
 
-  if (body.defaultStartTime || body.durationMinutes || body.bidExtensionSeconds) {
-    updateAuctionSettings({
-      defaultStartTime: body.defaultStartTime,
-      durationMinutes: body.durationMinutes
-        ? Number(body.durationMinutes)
-        : undefined,
-      bidExtensionSeconds: body.bidExtensionSeconds
-        ? Number(body.bidExtensionSeconds)
-        : undefined,
-    });
-  }
-
-  if ("scheduledStart" in body || "sessionDurationMinutes" in body) {
-    const session = getOrCreateEditableSession();
-    if (session.status === "live" || session.status === "ended") {
-      return NextResponse.json(
-        { error: "进行中或已结束的场次不可改时间，请新建场次" },
-        { status: 400 },
-      );
+  try {
+    if (body.defaultStartTime || body.durationMinutes || body.bidExtensionSeconds) {
+      updateAuctionSettings({
+        defaultStartTime: body.defaultStartTime,
+        durationMinutes: body.durationMinutes
+          ? Number(body.durationMinutes)
+          : undefined,
+        bidExtensionSeconds: body.bidExtensionSeconds
+          ? Number(body.bidExtensionSeconds)
+          : undefined,
+      });
     }
-    updateSessionSchedule(session.id, {
-      scheduledStart: body.scheduledStart ?? session.scheduledStart,
-      durationMinutes: body.sessionDurationMinutes
-        ? Number(body.sessionDurationMinutes)
-        : session.durationMinutes,
-      note: body.note,
-    });
+
+    if ("scheduledStart" in body || "sessionDurationMinutes" in body) {
+      const session = getOrCreateEditableSession();
+      if (session.status === "live" || session.status === "ended") {
+        return NextResponse.json(
+          { error: "进行中或已结束的场次不可改时间，请新建场次" },
+          { status: 400 },
+        );
+      }
+      updateSessionSchedule(session.id, {
+        scheduledStart: body.scheduledStart ?? session.scheduledStart,
+        durationMinutes: body.sessionDurationMinutes
+          ? Number(body.sessionDurationMinutes)
+          : session.durationMinutes,
+        note: body.note,
+      });
+    }
+  } catch (error) {
+    return NextResponse.json(
+      { error: error instanceof Error ? error.message : "保存失败" },
+      { status: 400 },
+    );
   }
 
   return NextResponse.json({

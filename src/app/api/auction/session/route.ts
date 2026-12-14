@@ -10,6 +10,7 @@ import {
   startAuctionSession,
   updateSessionSchedule,
 } from "@/lib/db";
+import { auctionDurationError } from "@/lib/auction/duration";
 import { buildRoomState } from "@/lib/auction/room";
 import { parseAuctionTaxPercent } from "@/lib/auction/tax";
 
@@ -71,11 +72,9 @@ export async function POST(request: Request) {
         );
       }
       const durationMinutes = Number(body?.durationMinutes ?? 30);
-      if (!(durationMinutes >= 5) || !(durationMinutes <= 180)) {
-        return NextResponse.json(
-          { error: "时长需在 5–180 分钟" },
-          { status: 400 },
-        );
+      const durationError = auctionDurationError(durationMinutes);
+      if (durationError) {
+        return NextResponse.json({ error: durationError }, { status: 400 });
       }
       const taxRate = parseAuctionTaxPercent(body?.taxPercent);
       if (taxRate == null) {
@@ -124,6 +123,13 @@ export async function POST(request: Request) {
       const durationMinutes = Number(
         body?.durationMinutes ?? existing.durationMinutes,
       );
+      const scheduleDurationError = auctionDurationError(durationMinutes);
+      if (scheduleDurationError) {
+        return NextResponse.json(
+          { error: scheduleDurationError },
+          { status: 400 },
+        );
+      }
       const taxRate = parseAuctionTaxPercent(body?.taxPercent);
       if (taxRate == null) {
         return NextResponse.json(

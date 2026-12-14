@@ -27,6 +27,7 @@ import {
   resolveCopyMemberIds,
 } from "./AddAuctionItemForm";
 import { AUCTION_ALLIANCES, type AuctionAlliance } from "@/lib/auction/alliance";
+import { MAX_AUCTION_DURATION_MINUTES } from "@/lib/auction/duration";
 import { isPinkAuction } from "@/lib/auction/pink";
 import { AllianceTag } from "./AllianceTag";
 import { DividendReportView } from "./DividendReportView";
@@ -660,13 +661,13 @@ export function AuctionManagePanel({
                 </label>
                 <label className="block flex-1 space-y-1.5">
                   <span className="text-xs text-[var(--text-muted)]">
-                    时长（分钟）
+                    时长（分钟，最多 12 小时）
                   </span>
                   <input
                     className="field"
                     type="number"
                     min={5}
-                    max={180}
+                    max={MAX_AUCTION_DURATION_MINUTES}
                     value={createDuration}
                     onChange={(e) => setCreateDuration(Number(e.target.value))}
                   />
@@ -823,13 +824,13 @@ export function AuctionManagePanel({
                   </label>
                   <label className="block flex-1 space-y-1.5">
                     <span className="text-xs text-[var(--text-muted)]">
-                      时长（分钟）
+                      时长（分钟，最多 12 小时）
                     </span>
                     <input
                       className="field"
                       type="number"
                       min={5}
-                      max={180}
+                      max={MAX_AUCTION_DURATION_MINUTES}
                       value={editDuration}
                       onChange={(e) => setEditDuration(Number(e.target.value))}
                     />
@@ -952,13 +953,13 @@ export function AuctionManagePanel({
                     </label>
                     <label className="block flex-1 space-y-1.5">
                       <span className="text-xs text-[var(--text-muted)]">
-                        时长（分钟）
+                        时长（分钟，最多 12 小时）
                       </span>
                       <input
                         className="field"
                         type="number"
                         min={5}
-                        max={180}
+                        max={MAX_AUCTION_DURATION_MINUTES}
                         value={reDuration}
                         onChange={(e) => setReDuration(Number(e.target.value))}
                       />

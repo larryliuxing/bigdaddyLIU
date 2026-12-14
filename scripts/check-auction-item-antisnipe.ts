@@ -142,6 +142,72 @@ async function main() {
         3_000,
       "pink last-minute bids also extend only this lot",
     );
+
+    db.ensureDb()
+      .prepare(`UPDATE auction_sessions SET status = 'ended' WHERE id = ?`)
+      .run(pinkSession.id);
+
+    assert.throws(
+      () => db.createDraftSession({ durationMinutes: 12 * 60 + 1 }),
+      /12 小时/,
+    );
+    const twelve = db.createDraftSession({
+      scheduledStart: null,
+      durationMinutes: 12 * 60,
+    });
+    assert.equal(twelve.durationMinutes, 12 * 60);
+    const capLot = db.createAuctionItem({
+      sessionId: twelve.id,
+      name: "十二小时卡秒",
+      quality: "green",
+      startPrice: 10,
+      bidIncrement: 5,
+      dividendMemberIds: [a.id],
+    });
+    const capOther = db.createAuctionItem({
+      sessionId: twelve.id,
+      name: "十二小时另一件",
+      quality: "green",
+      startPrice: 10,
+      bidIncrement: 5,
+      dividendMemberIds: [a.id],
+    });
+    db.startAuctionSession(twelve.id, { forceNow: true });
+    const startedAt = new Date(Date.now() - 12 * 60 * 60 * 1000 + 20_000).toISOString();
+    const plannedEnd = new Date(Date.now() + 20_000).toISOString();
+    db.ensureDb()
+      .prepare(
+        `UPDATE auction_sessions SET started_at = ?, ends_at = ? WHERE id = ?`,
+      )
+      .run(startedAt, plannedEnd, twelve.id);
+    db.ensureDb()
+      .prepare(`UPDATE auction_items SET ends_at = ? WHERE id = ?`)
+      .run(plannedEnd, capLot.id);
+    db.ensureDb()
+      .prepare(`UPDATE auction_items SET ends_at = ? WHERE id = ?`)
+      .run(plannedEnd, capOther.id);
+    db.placeBid({
+      sessionId: twelve.id,
+      itemId: capLot.id,
+      memberId: a.id,
+      amount: 10,
+    });
+    const pastCap = db.getItemById(capLot.id)!;
+    const otherStill = db.getItemById(capOther.id)!;
+    const pastSession = db.getSessionById(twelve.id)!;
+    const plannedMs = new Date(plannedEnd).getTime();
+    const pastMs = new Date(pastCap.endsAt ?? "").getTime();
+    assert.ok(pastMs > plannedMs, "last-minute bid may run past 12 hours");
+    assert.ok(
+      Math.abs(pastMs - (Date.now() + 60_000)) < 3_000,
+      "the extra minute is 60 seconds, not clipped to 12 hours",
+    );
+    assert.equal(otherStill.endsAt, plannedEnd, "the other lot stays on its clock");
+    assert.ok(
+      new Date(pastSession.endsAt ?? "").getTime() >= pastMs - 50,
+      "the session follows the extended lot past 12 hours",
+    );
+    assert.equal(pastSession.status, "live");
   } finally {
     process.chdir(originalCwd);
     fs.rmSync(tempDir, { recursive: true, force: true });
