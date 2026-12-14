@@ -549,13 +549,20 @@ export function AuctionRoom({
                     }`}
                     onClick={() => setHallFilter(id)}
                   >
-                    {label}
+                    {id === "star" ? (
+                      <span className="inline-flex items-center gap-1">
+                        <StarIcon filled className="h-3.5 w-3.5" />
+                        {label}
+                      </span>
+                    ) : (
+                      label
+                    )}
                   </button>
                 );
               })}
               {member && (
                 <span className="text-xs text-[var(--text-muted)]">
-                  点星收藏，本场排到最上面
+                  点每件右上角的星收藏，本场排到最上面
                 </span>
               )}
             </div>
@@ -630,31 +637,15 @@ export function AuctionRoom({
                       }
                     />
                     <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-start justify-between gap-2">
-                        <div>
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0 flex-1">
                           <h3 className="flex items-center gap-2 text-lg font-bold">
                             <span
                               className="inline-block h-2.5 w-2.5 shrink-0 rounded-full"
                               style={{ background: q.color }}
                             />
-                            <span className="min-w-0">{item.name}</span>
+                            <span className="min-w-0 truncate">{item.name}</span>
                             <AllianceTag alliance={item.alliance} />
-                            {member && (
-                              <button
-                                type="button"
-                                aria-pressed={starred}
-                                aria-label={starred ? "取消收藏" : "收藏"}
-                                title={starred ? "取消收藏" : "收藏并置顶"}
-                                className={`shrink-0 rounded-full p-1 ${
-                                  starred
-                                    ? "text-[var(--accent-gold)]"
-                                    : "text-[var(--text-muted)]"
-                                }`}
-                                onClick={() => toggleStar(item.id)}
-                              >
-                                <StarIcon filled={starred} />
-                              </button>
-                            )}
                           </h3>
                           <p className="mt-1 text-xs text-[var(--text-muted)]">
                             {isPinkAuction(item.quality)
@@ -672,7 +663,24 @@ export function AuctionRoom({
                               : "未设置"}
                           </p>
                         </div>
-                        <div className="flex flex-col items-end gap-1">
+                        <div className="flex shrink-0 flex-col items-end gap-1">
+                          {member && (
+                            <button
+                              type="button"
+                              aria-pressed={starred}
+                              aria-label={starred ? "取消收藏" : "收藏"}
+                              title={starred ? "取消收藏" : "收藏并置顶"}
+                              className={`flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-semibold ${
+                                starred
+                                  ? "border-[var(--accent-gold)] bg-[rgba(232,168,74,0.18)] text-[var(--accent-gold)]"
+                                  : "border-[var(--accent-gold)] text-[var(--accent-gold)]"
+                              }`}
+                              onClick={() => toggleStar(item.id)}
+                            >
+                              <StarIcon filled={starred} className="h-5 w-5" />
+                              {starred ? "已收藏" : "收藏"}
+                            </button>
+                          )}
                           <span className="rounded-full bg-emerald-500/15 px-2.5 py-1 text-xs text-emerald-300">
                             {itemStatusLabel(item.status)}
                           </span>
