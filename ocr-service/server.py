@@ -346,45 +346,74 @@ def _line_recognizer() -> tuple[Any, str]:
     return ocr, "full"
 
 
-def _rec_one_array(model: Any, mode: str, arr: Any) -> tuple[str, float]:
+def _rec_text_score(rec: Any) -> tuple[str, float]:
+    if isinstance(rec, dict):
+        text = rec.get("rec_text", "")
+        score = rec.get("rec_score", 0.0)
+    else:
+        text, score = _text_from_any(rec)
+    if isinstance(text, (list, tuple)):
+        text = text[0] if text else ""
+    try:
+        score_f = float(score or 0.0)
+    except (TypeError, ValueError):
+        score_f = 0.0
+    return str(text or "").strip(), score_f
+
+
+def _recognize_line_batch(model: Any, mode: str, arrays: list[Any]) -> list[tuple[float, str, float]]:
+    """One recognizer call for every name line. No document detection."""
+    if not arrays:
+        return []
+    if mode == "ocr2":
+        rows: list[tuple[float, str, float]] = []
+        for index, arr in enumerate(arrays):
+            try:
+                result = model.ocr(arr, det=False, rec=True, cls=False)
+            except TypeError:
+                result = model.ocr(arr, det=False, rec=True)
+            text, score = _text_from_any(result)
+            if text:
+                rows.append((float(index), text, score))
+        return rows
+    if mode == "rec":
+        # The OCR pipeline calls the recognizer with the cropped lines
+        # together: text_rec_model([line, line, ...]) -> rec_text/rec_score.
+        # predict(one_array) is not that API and comes back empty.
+        recognized = list(model(arrays))
+        rows = []
+        for index, rec in enumerate(recognized):
+            text, score = _rec_text_score(rec)
+            if text:
+                rows.append((float(index), text, score))
+        return rows
     import numpy as np
 
-    if mode == "ocr2":
-        try:
-            result = model.ocr(arr, det=False, rec=True, cls=False)
-        except TypeError:
-            result = model.ocr(arr, det=False, rec=True)
-        return _text_from_any(result)
-    if mode == "rec":
-        try:
-            result = model.predict(arr, batch_size=1)
-        except TypeError:
-            result = model.predict(arr)
-        return _text_from_any(result)
-    # The full pipeline still detects, but only on this one short line.
-    img = Image.fromarray(np.asarray(arr))
-    rows = _predict_rows(img, det_limit=320)
-    if not rows:
-        return "", 0.0
-    _y, text, score = max(rows, key=lambda row: row[2])
-    return text, score
+    rows = []
+    for index, arr in enumerate(arrays):
+        img = Image.fromarray(np.asarray(arr))
+        got = _predict_rows(img, det_limit=320)
+        if not got:
+            continue
+        _y, text, score = max(got, key=lambda row: row[2])
+        if text:
+            rows.append((float(index), text, score))
+    return rows
 
 
 def _recognize_line_pngs(pngs: list[bytes], budget_sec: float) -> list[tuple[float, str, float]]:
     import numpy as np
 
     model, mode = _line_recognizer()
-    print(f"[guild-ocr] name lines via {mode}", flush=True)
-    rows: list[tuple[float, str, float]] = []
-    deadline = time.time() + budget_sec
-    for index, png in enumerate(pngs):
-        if time.time() >= deadline:
-            break
-        img = Image.open(io.BytesIO(png)).convert("RGB")
-        text, score = _rec_one_array(model, mode, np.array(img))
-        cleaned = str(text or "").strip()
-        if cleaned:
-            rows.append((float(index), cleaned, float(score or 0.0)))
+    print(f"[guild-ocr] name lines via {mode} x{len(pngs)}", flush=True)
+    arrays = [
+        np.array(Image.open(io.BytesIO(png)).convert("RGB"))
+        for png in pngs
+    ]
+    started = time.time()
+    rows = _recognize_line_batch(model, mode, arrays)
+    if time.time() - started > budget_sec:
+        print("[guild-ocr] name lines ran past the budget", flush=True)
     return rows
 
 
@@ -829,7 +858,11 @@ PARTICIPANT_PLATE_ROWS_WIDE = 3
 PARTICIPANT_LINE_H = 48
 PARTICIPANT_LINE_MAX_W = 480
 PARTICIPANT_LINE_MAX = 100
-PARTICIPANT_LINE_BUDGET = 7.0
+# One recognizer batch for the whole column. Measured at about 5s for
+# 45 names. Stay under the 18s HTTP limit, and never kill the worker:
+# reloading the model is what froze the site.
+PARTICIPANT_LINE_BUDGET = 12.0
+PARTICIPANT_LINE_WAIT = 16.0
 
 
 def _crushed_name_column(img: Image.Image) -> bool:
@@ -1010,7 +1043,7 @@ def recognize_participant_box(images: list[str]) -> dict[str, Any]:
         )
         extra, timed_out = run_lines(
             lines,
-            timeout_sec=PARTICIPANT_LINE_BUDGET + 3.0,
+            timeout_sec=PARTICIPANT_LINE_WAIT,
             budget_sec=PARTICIPANT_LINE_BUDGET,
         )
         for y, text, score in extra:
