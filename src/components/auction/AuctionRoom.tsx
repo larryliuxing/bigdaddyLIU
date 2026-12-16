@@ -650,7 +650,11 @@ export function AuctionRoom({
                           <p className="mt-1 text-xs text-[var(--text-muted)]">
                             {isPinkAuction(item.quality)
                               ? `特殊粉色限价 ¥${item.bidMin ?? item.startPrice}～¥${item.bidMax ?? "-"} · 全员可出价`
-                              : `${q.label} · 起拍 ¥${item.startPrice} · 加价 ¥${item.bidIncrement}`}
+                              : `${q.label} · 起拍 ¥${item.startPrice} · 加价 ¥${item.bidIncrement}${
+                                  item.priceCap != null
+                                    ? ` · 限价 ¥${item.priceCap}，到价后掷点`
+                                    : ""
+                                }`}
                           </p>
                           <ItemPriceStatsLine
                             stats={item.priceStats}
@@ -757,7 +761,7 @@ export function AuctionRoom({
                               max={
                                 isPinkAuction(item.quality)
                                   ? (item.bidMax ?? undefined)
-                                  : undefined
+                                  : (item.priceCap ?? undefined)
                               }
                               step={
                                 isPinkAuction(item.quality)
@@ -837,7 +841,51 @@ export function AuctionRoom({
                           )}
                         </div>
                       )}
-                      {item.status === "rolling" && (
+                      {item.status === "rolling" &&
+                        item.priceCap != null &&
+                        !isPinkAuction(item.quality) && (
+                        <div className="mt-3 space-y-2">
+                          <p className="text-sm text-[var(--accent-gold)]">
+                            出价已到限价 ¥{item.priceCap}，掷 1–100 点，每人一次。先掷到 100 点的人按限价获得。
+                            {item.remainingSeconds != null
+                              ? ` · 剩余 ${formatCountdown(item.remainingSeconds)}`
+                              : ""}
+                          </p>
+                          <p className="text-sm">
+                            当前最高{" "}
+                            {item.highRollPoints != null
+                              ? `${item.highRollPoints} 点`
+                              : "还没有"}
+                          </p>
+                          {item.myRollPoints != null ? (
+                            <p className="text-sm">
+                              我的点数 {item.myRollPoints}
+                              {item.highRollPoints === item.myRollPoints
+                                ? "。你的点数就是当前最高，同分先掷的人优先。"
+                                : ""}
+                            </p>
+                          ) : member ? (
+                            <button
+                              type="button"
+                              className="rounded-xl bg-[#e23d4a] px-5 py-3 text-sm font-semibold disabled:opacity-50"
+                              disabled={pinkBusy === item.id}
+                              onClick={() => rollPink(item.id)}
+                            >
+                              {pinkBusy === item.id ? "掷点中…" : "掷点"}
+                            </button>
+                          ) : (
+                            <p className="text-sm text-[var(--text-muted)]">
+                              登录后可以掷点
+                            </p>
+                          )}
+                          <p className="text-xs text-[var(--text-muted)]">
+                            时间到按最高点数成交，同分先掷的优先。没人掷点则出到限价的人获得。
+                          </p>
+                        </div>
+                      )}
+                      {item.status === "rolling" &&
+                        (item.priceCap == null ||
+                          isPinkAuction(item.quality)) && (
                         <div className="mt-3 space-y-2">
                           <p className="text-sm text-[var(--accent-gold)]">
                             同票同价，掷 1–100 点（不可重复，先掷到先占有）

@@ -12,6 +12,7 @@ import {
   listItems,
   listMembers,
   mapLeadingBidders,
+  attachPriceCapRoomFields,
   mapPriceStatsByNames,
   maybeAutoProgress,
   normalizeItemNameKey,
@@ -28,6 +29,7 @@ import {
   roomRemainingFromItems,
 } from "./itemClock";
 import { isPinkAuction } from "./pink";
+import { nextBidFloor } from "./priceCap";
 
 export type BuildRoomOptions = {
   /**
@@ -116,7 +118,10 @@ export function buildRoomState(
 
   const leaders = session ? mapLeadingBidders(session.id) : new Map();
   const bidderItems = withLeadingBidders(itemsRaw, leaders).map((item) =>
-    attachPinkRoomFields(item, options.viewerMemberId),
+    attachPriceCapRoomFields(
+      attachPinkRoomFields(item, options.viewerMemberId),
+      options.viewerMemberId,
+    ),
   );
   const items = includePriceStats ? withPriceStats(bidderItems) : bidderItems;
   const nowMs = Date.now();
@@ -142,9 +147,13 @@ export function buildRoomState(
       continue;
     }
     const hasBids = leaders.has(item.id);
-    minNextBids[item.id] = hasBids
-      ? item.currentPrice + item.bidIncrement
-      : item.startPrice;
+    minNextBids[item.id] = nextBidFloor({
+      startPrice: item.startPrice,
+      currentPrice: item.currentPrice,
+      bidIncrement: item.bidIncrement,
+      hasBids,
+      priceCap: item.priceCap,
+    });
   }
 
   let remainingSeconds: number | null = null;
