@@ -83,14 +83,17 @@ select {
   position: relative;
   isolation: isolate;
   overflow: hidden;
-  border: 1px solid rgba(255, 255, 255, 0.16);
+  border: 2px solid var(--lot-fx);
   border-radius: 18px;
   background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.08), transparent 28%),
-    linear-gradient(180deg, #1a222c 0%, #0d131a 100%);
+    linear-gradient(180deg, rgba(255, 255, 255, 0.1), transparent 26%),
+    linear-gradient(180deg, #243044 0%, #121820 100%);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.22),
-    0 8px 14px rgba(0, 0, 0, 0.32);
+    inset 0 0 0 1px rgba(0, 0, 0, 0.55),
+    inset 0 1px 0 rgba(255, 255, 255, 0.32),
+    0 0 0 1px rgba(0, 0, 0, 0.75),
+    0 0 18px color-mix(in srgb, var(--lot-fx) 45%, transparent),
+    0 12px 22px rgba(0, 0, 0, 0.45);
   padding: 16px;
 }
 
@@ -180,29 +183,26 @@ select {
 
 .auction-lot-purple {
   --lot-fx: #c084fc;
-  border-color: rgba(186, 170, 235, 0.42);
   background:
-    radial-gradient(80% 48% at 50% 0%, rgba(186, 170, 235, 0.22), transparent 64%),
-    linear-gradient(180deg, rgba(255, 255, 255, 0.06), transparent 28%),
-    linear-gradient(180deg, #221c30 0%, #100e16 100%);
+    radial-gradient(80% 48% at 50% 0%, rgba(192, 132, 252, 0.34), transparent 62%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.08), transparent 26%),
+    linear-gradient(180deg, #322848 0%, #1a1524 100%);
 }
 
 .auction-lot-pink {
   --lot-fx: #f9a8d4;
-  border-color: rgba(255, 140, 196, 0.62);
   background:
-    radial-gradient(80% 55% at 8% 0%, rgba(255, 150, 205, 0.32), transparent 52%),
-    linear-gradient(180deg, rgba(255, 255, 255, 0.05), transparent 28%),
-    linear-gradient(180deg, #3a2030 0%, #120e14 100%);
+    radial-gradient(80% 55% at 8% 0%, rgba(249, 168, 212, 0.4), transparent 52%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.07), transparent 26%),
+    linear-gradient(180deg, #4a2840 0%, #1c1218 100%);
 }
 
 .auction-lot-gold {
   --lot-fx: #e3c56a;
-  border-color: rgba(255, 214, 110, 0.72);
   background:
-    radial-gradient(90% 70% at 50% -10%, rgba(255, 226, 140, 0.32), transparent 48%),
-    linear-gradient(180deg, rgba(255, 255, 255, 0.06), transparent 28%),
-    linear-gradient(160deg, #3a2c12 0%, #14110c 100%);
+    radial-gradient(90% 70% at 50% -10%, rgba(227, 197, 106, 0.42), transparent 48%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.08), transparent 26%),
+    linear-gradient(160deg, #4a3814 0%, #1c160c 100%);
 }
 
 .auction-lot.is-starred {
@@ -221,19 +221,18 @@ select {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  min-height: 28px;
-  padding: 4px 10px;
-  border-radius: 6px;
-  border: 1px solid rgba(227, 197, 106, 0.55);
-  background:
-    linear-gradient(180deg, rgba(255, 236, 190, 0.18), rgba(227, 197, 106, 0.05) 42%, rgba(0, 0, 0, 0.32));
-  color: #f6edd4;
+  min-height: 32px;
+  padding: 5px 12px;
+  border-radius: 8px;
+  border: 1px solid #e3c56a;
+  background: linear-gradient(180deg, #5a4620 0%, #2c220e 58%, #161108 100%);
+  color: #ffe7a8;
   font-size: 12px;
   font-weight: 650;
   letter-spacing: 0.04em;
   box-shadow:
-    inset 0 1px 0 rgba(255, 244, 214, 0.35),
-    0 2px 0 rgba(0, 0, 0, 0.35);
+    inset 0 1px 0 rgba(255, 236, 190, 0.55),
+    0 2px 0 rgba(0, 0, 0, 0.65);
   cursor: pointer;
 }
 
