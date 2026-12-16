@@ -80,8 +80,7 @@ export function AddAuctionItemForm({
   const [bidIncrement, setBidIncrement] = useState(5);
   const [bidMin, setBidMin] = useState(10);
   const [bidMax, setBidMax] = useState(100);
-  const [capOn, setCapOn] = useState(false);
-  const [priceCap, setPriceCap] = useState(100);
+  const [priceCap, setPriceCap] = useState("");
   const [imageData, setImageData] = useState<string | null>(null);
   const [roster, setRoster] = useState(members);
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
@@ -255,7 +254,9 @@ export function AddAuctionItemForm({
           bidMin: isPinkAuction(quality) ? bidMin : null,
           bidMax: isPinkAuction(quality) ? bidMax : null,
           priceCap:
-            isPinkAuction(quality) || !capOn ? null : priceCap,
+            isPinkAuction(quality) || priceCap.trim() === ""
+              ? null
+              : Number(priceCap),
           dividendMemberIds: selectedIds,
           alliance,
         }),
@@ -276,8 +277,7 @@ export function AddAuctionItemForm({
       setBidIncrement(5);
       setBidMin(10);
       setBidMax(100);
-      setCapOn(false);
-      setPriceCap(100);
+      setPriceCap("");
       setImageData(null);
       setSelectedIds([]);
       setMemberQuery("");
@@ -520,7 +520,9 @@ export function AddAuctionItemForm({
             />
           )}
         </div>
-        <div className="block space-y-1.5 sm:col-span-2">
+        <div className="grid gap-3 sm:col-span-2 sm:grid-cols-2">
+        <div className="space-y-3">
+        <div className="block space-y-1.5">
           <span className="text-xs text-[var(--text-muted)]">所属盟</span>
           <div className="flex flex-wrap gap-2">
             {AUCTION_ALLIANCES.map((opt) => {
@@ -548,7 +550,7 @@ export function AddAuctionItemForm({
             下一件默认沿用这次选的盟。
           </p>
         </div>
-        <label className="block space-y-1.5 sm:col-span-2">
+        <label className="block space-y-1.5">
           <span className="text-xs text-[var(--text-muted)]">拍品颜色</span>
           <div className="flex flex-wrap gap-2">
             {QUALITY_OPTIONS.map((opt) => {
@@ -585,6 +587,36 @@ export function AddAuctionItemForm({
               </p>
             )}
         </label>
+        </div>
+        {!isPinkAuction(quality) && (
+          <div className="space-y-1.5">
+            <span className="text-xs text-[var(--text-muted)]">限价 ¥</span>
+            <div className="flex items-center gap-2">
+              <input
+                className="field"
+                type="number"
+                min={1}
+                step={1}
+                inputMode="numeric"
+                placeholder="不填则不限"
+                value={priceCap}
+                onChange={(e) => setPriceCap(e.target.value)}
+                aria-label="限价金额"
+              />
+              <button
+                type="button"
+                className="shrink-0 rounded-xl border border-[var(--border-soft)] bg-[#121826] px-3 py-2 text-sm text-[var(--text-muted)]"
+                onClick={() => setPriceCap("")}
+              >
+                不限
+              </button>
+            </div>
+            <p className="text-xs leading-relaxed text-[var(--text-muted)]">
+              空着不写就是不限价。填了之后，出价到这个数就改为掷点，每人一次，先掷到 100 点的人按限价获得。
+            </p>
+          </div>
+        )}
+        </div>
         {isPinkAuction(quality) ? (
           <>
             <label className="block space-y-1.5">
@@ -634,49 +666,6 @@ export function AddAuctionItemForm({
                 onChange={(e) => setBidIncrement(Number(e.target.value))}
               />
             </label>
-            <div className="space-y-1.5 sm:col-span-2">
-              <span className="text-xs text-[var(--text-muted)]">限价</span>
-              <div className="flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  className={`rounded-xl border px-3 py-2 text-sm ${
-                    !capOn
-                      ? "border-white/35 bg-[#2a3350]"
-                      : "border-[var(--border-soft)] bg-[#121826] text-[var(--text-muted)]"
-                  }`}
-                  onClick={() => setCapOn(false)}
-                >
-                  不限
-                </button>
-                <button
-                  type="button"
-                  className={`rounded-xl border px-3 py-2 text-sm ${
-                    capOn
-                      ? "border-white/35 bg-[#2a3350]"
-                      : "border-[var(--border-soft)] bg-[#121826] text-[var(--text-muted)]"
-                  }`}
-                  onClick={() => setCapOn(true)}
-                >
-                  限价
-                </button>
-                {capOn && (
-                  <input
-                    className="field w-32"
-                    type="number"
-                    min={1}
-                    step={1}
-                    value={priceCap}
-                    onChange={(e) => setPriceCap(Number(e.target.value))}
-                    aria-label="限价金额"
-                  />
-                )}
-              </div>
-              <p className="text-xs leading-relaxed text-[var(--text-muted)]">
-                {capOn
-                  ? "出价到这个数后停止加价，每人掷 1–100 点一次。先掷到 100 点的人按限价获得；时间到则点数最高者获得，同分先掷的优先。"
-                  : "默认不限，照常出价。"}
-              </p>
-            </div>
           </>
         )}
       </div>

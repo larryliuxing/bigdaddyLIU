@@ -355,6 +355,22 @@ def _tiny_line_model() -> Any:
     return _line_model
 
 
+def _pad_name_line(img: Image.Image) -> Image.Image:
+    """One fixed shape for every name. Ragged widths make the recognizer retune."""
+    width = PARTICIPANT_LINE_PAD_W
+    height = PARTICIPANT_LINE_H
+    canvas = Image.new("RGB", (width, height), (255, 255, 255))
+    fitted = img.convert("RGB")
+    if fitted.height != height or fitted.width > width:
+        scale = min(width / max(1, fitted.width), height / max(1, fitted.height))
+        fitted = fitted.resize(
+            (max(1, int(fitted.width * scale)), max(1, int(fitted.height * scale))),
+            Image.Resampling.BILINEAR,
+        )
+    canvas.paste(fitted, (0, max(0, (height - fitted.height) // 2)))
+    return canvas
+
+
 def _recognize_tiny_lines(
     images: list[Image.Image],
 ) -> list[tuple[float, str, float]]:
@@ -363,15 +379,26 @@ def _recognize_tiny_lines(
     The worker is a daemon so a hung server model can be killed. The tiny
     recognizer finishes a long list in a fraction of a second and must
     stay alive; sending it through that daemon made the process exit
-    after the first list.
+    after the first list. A long dark list used to fall through to that
+    worker, the worker died, and reloading PP-OCRv5 rebooted the box.
+    Small fixed-shape batches keep this call from growing into that.
     """
     import numpy as np
 
     model = _tiny_line_model()
-    arrays = [np.array(img.convert("RGB")) for img in images]
-    print(f"[guild-ocr] name lines via tiny x{len(arrays)}", flush=True)
+    rows: list[tuple[float, str, float]] = []
     started = time.time()
-    rows = _recognize_line_batch(model, "rec", arrays)
+    total = len(images)
+    print(
+        f"[guild-ocr] name lines via tiny x{total} "
+        f"batch {PARTICIPANT_LINE_BATCH}",
+        flush=True,
+    )
+    for start in range(0, total, PARTICIPANT_LINE_BATCH):
+        batch = images[start : start + PARTICIPANT_LINE_BATCH]
+        arrays = [np.array(_pad_name_line(img)) for img in batch]
+        for y, text, score in _recognize_line_batch(model, "rec", arrays):
+            rows.append((start + y, text, score))
     print(f"[guild-ocr] tiny name lines {time.time() - started:.2f}s", flush=True)
     return rows
 
@@ -905,7 +932,12 @@ PARTICIPANT_PLATE_ROWS_WIDE = 3
 # A name line for the recognizer only. Detection is not run on these.
 PARTICIPANT_LINE_H = 48
 PARTICIPANT_LINE_MAX_W = 480
-PARTICIPANT_LINE_MAX = 100
+PARTICIPANT_LINE_PAD_W = 384
+PARTICIPANT_LINE_BATCH = 8
+PARTICIPANT_LINE_MAX = 80
+# A name column wider or taller than this is reduced before it is cut.
+# The full pixels never go to a detector.
+PARTICIPANT_COLUMN_MAX_PIXELS = 1_500_000
 # One recognizer batch for the whole column. Measured at about 5s for
 # 45 names. Stay under the 18s HTTP limit, and never kill the worker:
 # reloading the model is what froze the site.
@@ -1011,10 +1043,28 @@ def _line_for_rec(band: Image.Image) -> Image.Image | None:
     return gray.convert("RGB")
 
 
+def _fit_name_column(img: Image.Image) -> Image.Image:
+    """Shrink a long screenshot before row cutting. Recognition stays on the lines."""
+    width, height = img.size
+    scale = 1.0
+    if width > PARTICIPANT_LINE_MAX_W:
+        scale = min(scale, PARTICIPANT_LINE_MAX_W / width)
+    pixels = width * height * scale * scale
+    if pixels > PARTICIPANT_COLUMN_MAX_PIXELS:
+        scale *= (PARTICIPANT_COLUMN_MAX_PIXELS / pixels) ** 0.5
+    if scale >= 0.999:
+        return img
+    return img.resize(
+        (max(1, int(width * scale)), max(1, int(height * scale))),
+        Image.Resampling.BILINEAR,
+    )
+
+
 def participant_line_images(img: Image.Image) -> list[Image.Image]:
     """Cut a name column into lines. Short lists and long lists use this."""
     from ornate_names import split_rows
 
+    img = _fit_name_column(img)
     if _crushed_name_column(img):
         return []
     bands = _collect_name_bands(img, split_rows)
@@ -1072,9 +1122,10 @@ def prepare_participant_plates(img: Image.Image) -> list[Image.Image]:
 def recognize_participant_box(images: list[str]) -> dict[str, Any]:
     """Boxed participant names are ordinary UI text, not ornate glyphs.
 
-    The column is cut into lines here, then only the recognizer runs.
-    A short list and a long list are the same one call. Detection on
-    the whole column is what used to time out and freeze the site.
+    The column is cut into lines here, then only the small recognizer runs.
+    A short list and a long list are the same kind of call. This path
+    does not use the big model: a timeout there kills the worker, and
+    reloading that model is what reboots the machine.
     """
     rows: list[tuple[float, str, float]] = []
     timed_out = False
@@ -1091,14 +1142,18 @@ def recognize_participant_box(images: list[str]) -> dict[str, Any]:
         )
         try:
             extra = _recognize_tiny_lines(lines)
-            timed_out = False
         except Exception as exc:
+            # Do not fall through to the big model. That worker is killed
+            # on timeout, and reloading it is what reboots the machine.
             print(f"[guild-ocr] tiny name lines failed: {exc}", flush=True)
-            extra, timed_out = run_lines(
-                lines,
-                timeout_sec=PARTICIPANT_LINE_WAIT,
-                budget_sec=PARTICIPANT_LINE_BUDGET,
-            )
+            return {
+                "ok": False,
+                "error": "识别暂时失败，请稍后再试",
+                "text": "",
+                "lines": [],
+                "engine": "paddleocr",
+            }
+        timed_out = False
         for y, text, score in extra:
             rows.append((order + y, text, score))
         order += 100000.0
