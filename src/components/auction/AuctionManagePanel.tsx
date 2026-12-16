@@ -110,8 +110,7 @@ export function AuctionManagePanel({
   const [editBidIncrement, setEditBidIncrement] = useState(5);
   const [editBidMin, setEditBidMin] = useState(10);
   const [editBidMax, setEditBidMax] = useState(100);
-  const [editCapOn, setEditCapOn] = useState(false);
-  const [editPriceCap, setEditPriceCap] = useState(100);
+  const [editPriceCap, setEditPriceCap] = useState("");
   const [editMemberIds, setEditMemberIds] = useState<number[]>([]);
   const [editMemberQuery, setEditMemberQuery] = useState("");
   const [editMemberTab, setEditMemberTab] = useState<"members" | "ocr">(
@@ -422,8 +421,7 @@ export function AuctionManagePanel({
     setEditBidIncrement(item.bidIncrement);
     setEditBidMin(item.bidMin ?? item.startPrice);
     setEditBidMax(item.bidMax ?? 100);
-    setEditCapOn(item.priceCap != null);
-    setEditPriceCap(item.priceCap ?? item.startPrice);
+    setEditPriceCap(item.priceCap != null ? String(item.priceCap) : "");
     setEditMemberIds(item.dividendMemberIds ?? []);
     setEditMemberQuery("");
     setEditMemberTab("members");
@@ -455,7 +453,9 @@ export function AuctionManagePanel({
           bidMin: isPinkAuction(editQuality) ? editBidMin : null,
           bidMax: isPinkAuction(editQuality) ? editBidMax : null,
           priceCap:
-            isPinkAuction(editQuality) || !editCapOn ? null : editPriceCap,
+            isPinkAuction(editQuality) || editPriceCap.trim() === ""
+              ? null
+              : Number(editPriceCap),
           dividendMemberIds: editMemberIds,
           alliance: editAlliance,
         }),
@@ -1312,47 +1312,20 @@ export function AuctionManagePanel({
                                   }
                                 />
                               </label>
-                              <div className="space-y-1 sm:col-span-2">
+                              <label className="block space-y-1 sm:col-span-2">
                                 <span className="text-xs text-[var(--text-muted)]">
-                                  限价
+                                  限价 ¥（空着不限）
                                 </span>
-                                <div className="flex flex-wrap items-center gap-2">
-                                  <button
-                                    type="button"
-                                    className={`rounded-lg border px-2 py-1 text-xs ${
-                                      !editCapOn
-                                        ? "border-white/35 bg-[#2a3350]"
-                                        : "border-[var(--border-soft)] text-[var(--text-muted)]"
-                                    }`}
-                                    onClick={() => setEditCapOn(false)}
-                                  >
-                                    不限
-                                  </button>
-                                  <button
-                                    type="button"
-                                    className={`rounded-lg border px-2 py-1 text-xs ${
-                                      editCapOn
-                                        ? "border-white/35 bg-[#2a3350]"
-                                        : "border-[var(--border-soft)] text-[var(--text-muted)]"
-                                    }`}
-                                    onClick={() => setEditCapOn(true)}
-                                  >
-                                    限价
-                                  </button>
-                                  {editCapOn && (
-                                    <input
-                                      className="field !w-28 !py-2"
-                                      type="number"
-                                      min={1}
-                                      value={editPriceCap}
-                                      onChange={(e) =>
-                                        setEditPriceCap(Number(e.target.value))
-                                      }
-                                      aria-label="限价金额"
-                                    />
-                                  )}
-                                </div>
-                              </div>
+                                <input
+                                  className="field !py-2"
+                                  type="number"
+                                  min={1}
+                                  placeholder="不填则不限"
+                                  value={editPriceCap}
+                                  onChange={(e) => setEditPriceCap(e.target.value)}
+                                  aria-label="限价金额"
+                                />
+                              </label>
                             </>
                           )}
                           <div className="grid gap-3 sm:col-span-2 lg:grid-cols-[1.4fr_1fr]">
