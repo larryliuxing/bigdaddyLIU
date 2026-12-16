@@ -7,7 +7,13 @@ from pathlib import Path
 from PIL import Image, ImageDraw
 
 from ornate_names import split_rows
-from server import PARTICIPANT_DET_LIMIT, prepare_participant_plates
+from server import (
+    PARTICIPANT_DET_LIMIT,
+    PARTICIPANT_LINE_H,
+    PARTICIPANT_LINE_MAX_W,
+    participant_line_images,
+    prepare_participant_plates,
+)
 
 
 def _name_column(rows: int, row_h: int = 28, gap: int = 72, width: int = 280, dark: bool = True) -> Image.Image:
@@ -34,11 +40,23 @@ def _assert_sliced(img: Image.Image, label: str, min_rows: int) -> None:
     print(f"{label}: {img.size} -> {len(bands)} rows, {len(plates)} plates {[p.size for p in plates]}")
 
 
+def _assert_lines(img: Image.Image, label: str, min_rows: int) -> None:
+    lines = participant_line_images(img)
+    assert len(lines) >= min_rows, f"{label} lines {len(lines)}"
+    for line in lines:
+        assert line.height <= PARTICIPANT_LINE_H + 8, f"{label} line {line.size}"
+        assert line.width <= PARTICIPANT_LINE_MAX_W, f"{label} line {line.size}"
+    print(f"{label}: {img.size} -> {len(lines)} lines, first {lines[0].size}")
+
+
 def main() -> None:
     _assert_sliced(_name_column(15), "dark-15", 12)
     _assert_sliced(_name_column(15, dark=False), "white-15", 12)
     _assert_sliced(_name_column(30, gap=80), "dark-30", 24)
     _assert_sliced(_name_column(45), "dark-45", 40)
+    _assert_lines(_name_column(15), "lines-15", 12)
+    _assert_lines(_name_column(15, dark=False), "lines-white-15", 12)
+    _assert_lines(_name_column(45), "lines-45", 40)
 
     samples = Path(__file__).resolve().parent / "samples"
     paste = Image.open(samples / "name-list-paste.png")

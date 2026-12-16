@@ -200,8 +200,7 @@ export function ParticipantOcrPanel({
   async function runOcr(rect: RatioRect) {
     if (!imageSource) return;
     setRecognizing(true);
-    const tall = (imgRef.current?.naturalHeight ?? 0) > 1400;
-    setStatus(tall ? "名单较长，正在逐段识别，请稍等…" : "正在识别框内人名…");
+    setStatus("正在识别名单…");
     setPickingName(null);
     try {
       const ocr = await recognizeParticipantNamesInRect(imageSource, rect);
@@ -336,7 +335,7 @@ export function ParticipantOcrPanel({
         className="rounded-lg border border-dashed border-[rgba(255,255,255,0.15)] px-3 py-3 outline-none focus:border-[rgba(123,108,255,0.5)]"
       >
         <p className="text-xs leading-relaxed text-[var(--text-muted)]">
-          粘贴游戏「参与者」截图后，自己拖框圈出名称列。整张都是名单时，点「识别整张图」，长图会分段往下读。花体六字名按字模识别，并匹配成员名里的前缀（如六字-灰豆）。对的按确定，不对可重选。
+          粘贴游戏「参与者」截图后，自己拖框圈出名称列。整张都是名单时，点「识别整张图」。长图和短图都是一次读完。花体六字名按字模识别，并匹配成员名里的前缀（如六字-灰豆）。对的按确定，不对可重选。
         </p>
         <div className="mt-2 flex flex-wrap items-center gap-2">
           <label className="btn-ghost cursor-pointer text-xs">

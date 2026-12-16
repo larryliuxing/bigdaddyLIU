@@ -306,6 +306,88 @@ def _predict_rows(
     return rows
 
 
+def _text_from_any(result: Any) -> tuple[str, float]:
+    rows: list[tuple[float, str, float]] = []
+    try:
+        rows = collect_from_predict(result)
+    except Exception:
+        rows = []
+    if not rows:
+        try:
+            rows = collect_from_ocr(result)
+        except Exception:
+            rows = []
+    if not rows:
+        return "", 0.0
+    _y, text, score = max(rows, key=lambda row: row[2])
+    return text, score
+
+
+def _line_recognizer() -> tuple[Any, str]:
+    """The already-loaded text recognizer. No second model, no detection.
+
+    A name list is one line per person. Running the document detector
+    on the whole column — or on a stack of lines — is what timed out,
+    killed this process, and reloaded PP-OCRv5 until the machine swapped.
+    """
+    ocr = get_ocr()
+    if _ocr_api == "ocr" and hasattr(ocr, "ocr"):
+        return ocr, "ocr2"
+    pipeline = None
+    for attr in ("paddlex_pipeline", "_paddlex_pipeline", "pipeline"):
+        pipeline = getattr(ocr, attr, None)
+        if pipeline is not None:
+            break
+    if pipeline is not None:
+        for name in ("text_rec_model", "_text_rec_model"):
+            model = getattr(pipeline, name, None)
+            if model is not None and hasattr(model, "predict"):
+                return model, "rec"
+    return ocr, "full"
+
+
+def _rec_one_array(model: Any, mode: str, arr: Any) -> tuple[str, float]:
+    import numpy as np
+
+    if mode == "ocr2":
+        try:
+            result = model.ocr(arr, det=False, rec=True, cls=False)
+        except TypeError:
+            result = model.ocr(arr, det=False, rec=True)
+        return _text_from_any(result)
+    if mode == "rec":
+        try:
+            result = model.predict(arr, batch_size=1)
+        except TypeError:
+            result = model.predict(arr)
+        return _text_from_any(result)
+    # The full pipeline still detects, but only on this one short line.
+    img = Image.fromarray(np.asarray(arr))
+    rows = _predict_rows(img, det_limit=320)
+    if not rows:
+        return "", 0.0
+    _y, text, score = max(rows, key=lambda row: row[2])
+    return text, score
+
+
+def _recognize_line_pngs(pngs: list[bytes], budget_sec: float) -> list[tuple[float, str, float]]:
+    import numpy as np
+
+    model, mode = _line_recognizer()
+    print(f"[guild-ocr] name lines via {mode}", flush=True)
+    rows: list[tuple[float, str, float]] = []
+    deadline = time.time() + budget_sec
+    for index, png in enumerate(pngs):
+        if time.time() >= deadline:
+            break
+        img = Image.open(io.BytesIO(png)).convert("RGB")
+        text, score = _rec_one_array(model, mode, np.array(img))
+        cleaned = str(text or "").strip()
+        if cleaned:
+            rows.append((float(index), cleaned, float(score or 0.0)))
+    return rows
+
+
 def _worker_main(job_q: Any, res_q: Any) -> None:
     """Paddle lives in this process so a hung or failed scan can be killed."""
     if os.environ.get("GUILD_OCR_WORKER_SLEEP") == "1":
@@ -316,6 +398,13 @@ def _worker_main(job_q: Any, res_q: Any) -> None:
         job = job_q.get()
         if job is None:
             return
+        if isinstance(job, tuple) and job and job[0] == "lines":
+            _kind, job_id, pngs, budget = job
+            try:
+                res_q.put((job_id, _recognize_line_pngs(list(pngs), float(budget)), ""))
+            except Exception as exc:
+                res_q.put((job_id, [], str(exc)))
+            continue
         job_id, png, det_limit = job
         try:
             img = Image.open(io.BytesIO(png)).convert("RGB")
@@ -454,6 +543,56 @@ def run_one(
     if need_reload:
         _schedule_reload()
     return outcome
+
+
+def run_lines(
+    images: list[Image.Image],
+    timeout_sec: float = 10.0,
+    budget_sec: float = 7.0,
+) -> tuple[list[tuple[float, str, float]], bool]:
+    """Recognize already-cut name lines. One job, no document detection.
+
+    The worker stops itself when the budget is gone and returns the
+    names it has. This call does not kill or reload the model: that
+    reload is what froze the site.
+    """
+    global _job_seq
+    pngs = [_image_png(img) for img in images]
+    if not pngs:
+        return [], False
+    with _worker_guard:
+        proc = _worker
+        job_q = _job_q
+        res_q = _res_q
+        if proc is None or not proc.is_alive() or job_q is None or res_q is None:
+            print("[guild-ocr] line rec skipped; worker not ready", flush=True)
+            return [], False
+        _job_seq += 1
+        job_id = _job_seq
+        try:
+            job_q.put(("lines", job_id, pngs, float(budget_sec)))
+        except Exception as exc:
+            print(f"[guild-ocr] line rec submit failed: {exc}", flush=True)
+            return [], False
+        deadline = time.time() + timeout_sec
+        while time.time() < deadline:
+            if not proc.is_alive():
+                print("[guild-ocr] paddle worker died during line rec", flush=True)
+                return [], False
+            try:
+                got_id, rows, err = res_q.get(timeout=0.2)
+            except Empty:
+                continue
+            if got_id != job_id:
+                continue
+            if err:
+                print(f"[guild-ocr] line rec failed: {err}", flush=True)
+                return [], False
+            return rows, False
+    # The worker is still inside a line. Leave it running. Killing it
+    # and reloading PP-OCRv5 is how a long list swapped the machine.
+    print("[guild-ocr] line rec still running; not killing the worker", flush=True)
+    return [], True
 
 
 def _looks_like_name(text: str) -> bool:
@@ -686,6 +825,11 @@ PARTICIPANT_CALL_TIMEOUT = 6.5
 PARTICIPANT_DEADLINE = 14.0
 PARTICIPANT_PLATE_ROWS = 6
 PARTICIPANT_PLATE_ROWS_WIDE = 3
+# A name line for the recognizer only. Detection is not run on these.
+PARTICIPANT_LINE_H = 48
+PARTICIPANT_LINE_MAX_W = 480
+PARTICIPANT_LINE_MAX = 100
+PARTICIPANT_LINE_BUDGET = 7.0
 
 
 def _crushed_name_column(img: Image.Image) -> bool:
@@ -765,6 +909,44 @@ def _collect_name_bands(img: Image.Image, split_rows) -> list[Image.Image]:
     return collected
 
 
+def _line_for_rec(band: Image.Image) -> Image.Image | None:
+    """One name, recognizer height, dark text on white. No detector involved."""
+    import numpy as np
+
+    row = crop_name_ink(band)
+    if row.width < 8 or row.height < 8:
+        return None
+    row = _resize_name_height(row, PARTICIPANT_LINE_H)
+    if row.width > PARTICIPANT_LINE_MAX_W:
+        scale = PARTICIPANT_LINE_MAX_W / row.width
+        row = row.resize(
+            (PARTICIPANT_LINE_MAX_W, max(24, int(round(row.height * scale)))),
+            Image.Resampling.BILINEAR,
+        )
+    gray = row.convert("L")
+    if float(np.mean(np.array(gray))) < 140:
+        gray = ImageOps.invert(gray)
+        gray = ImageEnhance.Contrast(gray).enhance(1.5)
+    return gray.convert("RGB")
+
+
+def participant_line_images(img: Image.Image) -> list[Image.Image]:
+    """Cut a name column into lines. Short lists and long lists use this."""
+    from ornate_names import split_rows
+
+    if _crushed_name_column(img):
+        return []
+    bands = _collect_name_bands(img, split_rows)
+    if not bands:
+        bands = [img]
+    lines: list[Image.Image] = []
+    for band in bands[:PARTICIPANT_LINE_MAX]:
+        line = _line_for_rec(band)
+        if line is not None:
+            lines.append(line)
+    return lines
+
+
 def prepare_participant_plates(img: Image.Image) -> list[Image.Image]:
     """One small plate per handful of name rows. No plate means do not call Paddle."""
     from ornate_names import split_rows
@@ -809,46 +991,32 @@ def prepare_participant_plates(img: Image.Image) -> list[Image.Image]:
 def recognize_participant_box(images: list[str]) -> dict[str, Any]:
     """Boxed participant names are ordinary UI text, not ornate glyphs.
 
-    A long name list arrives as several short strips. Each strip is cut
-    into rows and read a handful at a time. One empty strip does not
-    drop the names below it. The budget still stops the scan, so a slow
-    pass cannot sit on the CPU until the model is killed and reloaded.
+    The column is cut into lines here, then only the recognizer runs.
+    A short list and a long list are the same one call. Detection on
+    the whole column is what used to time out and freeze the site.
     """
     rows: list[tuple[float, str, float]] = []
-    deadline = time.time() + PARTICIPANT_DEADLINE
     timed_out = False
-    order = 0
-    for raw in images[:MAX_IMAGES]:
-        if time.time() >= deadline:
-            break
+    order = 0.0
+    for raw in images[:2]:
         img = decode_image(raw)
-        plates = prepare_participant_plates(img)
-        if not plates:
+        lines = participant_line_images(img)
+        if not lines:
             continue
         print(
             f"[guild-ocr] participant {img.size[0]}x{img.size[1]} "
-            f"-> {len(plates)} plate(s) "
-            + ",".join(f"{plate.width}x{plate.height}" for plate in plates),
+            f"-> {len(lines)} line(s)",
             flush=True,
         )
-        for plate in plates:
-            remain = deadline - time.time()
-            # Starting a pass that cannot finish is what used to trip the
-            # timeout, kill the worker, and reload the model.
-            if remain < 3.5:
-                break
-            attempt = leftover_paddle_attempts(plate)[0]
-            extra, timed_out = run_one(
-                attempt,
-                timeout_sec=min(PARTICIPANT_CALL_TIMEOUT, remain),
-                det_limit=PARTICIPANT_DET_LIMIT,
-            )
-            for y, text, score in extra:
-                rows.append((order * 10000.0 + y, text, score))
-            order += 1
-            if timed_out:
-                break
-        if timed_out:
+        extra, timed_out = run_lines(
+            lines,
+            timeout_sec=PARTICIPANT_LINE_BUDGET + 3.0,
+            budget_sec=PARTICIPANT_LINE_BUDGET,
+        )
+        for y, text, score in extra:
+            rows.append((order + y, text, score))
+        order += 100000.0
+        if rows or timed_out:
             break
     if timed_out and not rows:
         return {

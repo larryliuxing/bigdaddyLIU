@@ -4,7 +4,7 @@
  */
 
 import { cleanOcrNameToken } from "@/lib/auction/nameMatch";
-import { recognizeWithPaddle, type PaddleOcrResult } from "@/lib/ocr/client";
+import { recognizeWithPaddle } from "@/lib/ocr/client";
 
 export type ParticipantOcrResult = {
   text: string;
@@ -276,67 +276,53 @@ function scoreNames(names: string[]) {
 
 const OCR_DATA_URL_LIMIT = 450_000;
 
-/** A name column taller than this is sent in overlapping strips. */
-export const NAME_COLUMN_STRIP_PX = 1000;
-export const NAME_COLUMN_STRIP_OVERLAP = 120;
-// A phone-length scroll of a name column can be well past 10,000px.
-// Each strip is one recognition call, so this cap is how far down we read,
-// not how many names share one timeout.
-export const NAME_COLUMN_STRIP_MAX = 24;
+/** Name columns stay this narrow. Height is kept so a long list is not crushed. */
+export const NAME_COLUMN_MAX_WIDTH = 480;
+export const NAME_COLUMN_MAX_PIXELS = 6_000_000;
 
 /**
- * Where to cut a tall name list so each piece stays readable.
- * A 1500px column used to be scaled down until the rows disappeared.
+ * Scale for one upload of a name list, short or long.
+ * Width is capped. The long side is only reduced when the pixel count
+ * would be refused. The server cuts the rows; the browser does not.
  */
-export function nameColumnStripOffsets(
-  height: number,
-  strip = NAME_COLUMN_STRIP_PX,
-  overlap = NAME_COLUMN_STRIP_OVERLAP,
-  max = NAME_COLUMN_STRIP_MAX,
-): Array<{ y: number; h: number }> {
-  const total = Math.max(1, Math.round(height));
-  if (total <= strip) return [{ y: 0, h: total }];
-  const out: Array<{ y: number; h: number }> = [];
-  const step = Math.max(1, strip - overlap);
-  let y = 0;
-  while (y < total && out.length < max) {
-    const h = Math.min(strip, total - y);
-    out.push({ y, h });
-    if (y + h >= total) break;
-    y += step;
+export function nameColumnFitScale(width: number, height: number): number {
+  const w = Math.max(1, width);
+  const h = Math.max(1, height);
+  let scale = w > NAME_COLUMN_MAX_WIDTH ? NAME_COLUMN_MAX_WIDTH / w : 1;
+  const pixels = w * h * scale * scale;
+  if (pixels > NAME_COLUMN_MAX_PIXELS) {
+    scale *= Math.sqrt(NAME_COLUMN_MAX_PIXELS / pixels);
   }
-  return out;
+  return scale;
 }
 
-function sliceNameColumn(canvas: HTMLCanvasElement): HTMLCanvasElement[] {
-  const offsets = nameColumnStripOffsets(canvas.height);
-  if (offsets.length === 1 && offsets[0].y === 0 && offsets[0].h === canvas.height) {
-    return [canvas];
-  }
-  const parts: HTMLCanvasElement[] = [];
-  for (const { y, h } of offsets) {
-    const band = document.createElement("canvas");
-    band.width = canvas.width;
-    band.height = h;
-    const ctx = band.getContext("2d");
-    if (!ctx) continue;
-    ctx.drawImage(canvas, 0, y, canvas.width, h, 0, 0, canvas.width, h);
-    parts.push(band);
-  }
-  return parts.length ? parts : [canvas];
+function fitNameColumn(canvas: HTMLCanvasElement): HTMLCanvasElement {
+  const scale = nameColumnFitScale(canvas.width, canvas.height);
+  if (scale >= 0.999) return canvas;
+  const fitted = document.createElement("canvas");
+  fitted.width = Math.max(1, Math.round(canvas.width * scale));
+  fitted.height = Math.max(1, Math.round(canvas.height * scale));
+  const ctx = fitted.getContext("2d");
+  if (!ctx) return canvas;
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(canvas, 0, 0, fitted.width, fitted.height);
+  return fitted;
 }
 
 function canvasToOcrDataUrl(canvas: HTMLCanvasElement): string {
   // PNG keeps 贚/豅 radicals on ornate names; JPEG only if the crop is huge.
   const png = canvas.toDataURL("image/png");
   if (png.length <= OCR_DATA_URL_LIMIT) return png;
-  const jpeg = canvas.toDataURL("image/jpeg", 0.82);
-  if (jpeg.length <= OCR_DATA_URL_LIMIT) return jpeg;
-  // A tall name column must not be scaled down to a thumbnail. That
-  // was how a long list lost every row under the upload cap.
+  for (const quality of [0.82, 0.7, 0.6]) {
+    const jpeg = canvas.toDataURL("image/jpeg", quality);
+    if (jpeg.length <= OCR_DATA_URL_LIMIT) return jpeg;
+  }
+  // A tall name column must keep its rows. Shrinking it to a few
+  // hundred pixels is what made a long list unreadable.
   const tall = canvas.height > canvas.width * 1.4 && canvas.height > 700;
-  const minH = tall ? 700 : 80;
-  const minW = tall ? 120 : 80;
+  const minH = tall ? Math.round(canvas.height * 0.55) : 80;
+  const minW = tall ? Math.min(canvas.width, 160) : 80;
   let width = canvas.width;
   let height = canvas.height;
   while (width > minW && height > minH) {
@@ -363,27 +349,6 @@ type Attempt = {
   score: number;
 };
 
-async function recognizeColumn(payloads: string[]): Promise<PaddleOcrResult> {
-  const lines: string[] = [];
-  const texts: string[] = [];
-  let lastError: Error | null = null;
-  // One strip per call. Four strips in one call become more plates than
-  // the deadline allows, the request times out, and a long list comes
-  // back empty. A later strip failing keeps the names already read.
-  for (const payload of payloads) {
-    if (!payload) continue;
-    try {
-      const result = await recognizeWithPaddle([payload], "participant_names");
-      if (result.text) texts.push(result.text);
-      lines.push(...result.lines);
-    } catch (err) {
-      lastError = err instanceof Error ? err : new Error("识别失败");
-    }
-  }
-  if (!lines.length && !texts.length && lastError) throw lastError;
-  return { text: texts.join("\n"), lines };
-}
-
 async function runCrops(
   img: HTMLImageElement,
   crops: RatioRect[],
@@ -391,15 +356,14 @@ async function runCrops(
 ): Promise<Attempt[]> {
   const attempts: Attempt[] = [];
   for (const rect of crops) {
-    const crop = cropRatio(img, rect, scale);
-    const strips = sliceNameColumn(crop);
-    const payloads = strips.map((strip) => canvasToOcrDataUrl(strip));
-    const result = await recognizeColumn(payloads);
+    const crop = fitNameColumn(cropRatio(img, rect, scale));
+    const payload = canvasToOcrDataUrl(crop);
+    const result = await recognizeWithPaddle([payload], "participant_names");
     const names = namesFromOcrResult(result.text, result.lines);
     attempts.push({
       names,
       text: result.text || result.lines.join("\n"),
-      preview: payloads[0] || "",
+      preview: payload,
       score: scoreNames(names),
     });
   }

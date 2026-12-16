@@ -14,7 +14,7 @@ import {
   namesFromOcrResult,
   parseParticipantRowName,
   participantNameInkCut,
-  nameColumnStripOffsets,
+  nameColumnFitScale,
   scalesForNameBox,
 } from "../src/lib/auction/participantOcr";
 
@@ -316,22 +316,13 @@ assert.ok(scalesForNameBox(18)[0] > 1);
 assert.equal(scalesForNameBox(400)[0], 1);
 assert.equal(scalesForNameBox(1562)[0], 1);
 
-const shortColumn = nameColumnStripOffsets(800);
-assert.equal(shortColumn.length, 1);
-assert.equal(shortColumn[0].h, 800);
-const longColumn = nameColumnStripOffsets(1562);
-assert.equal(longColumn.length, 2);
-assert.equal(longColumn[0].y, 0);
-assert.ok(longColumn[1].y < 1562);
-assert.ok(longColumn[1].y + longColumn[1].h >= 1562);
-assert.ok(longColumn[0].y + longColumn[0].h > longColumn[1].y);
-const veryLong = nameColumnStripOffsets(4000);
-assert.ok(veryLong.length >= 4);
-const fortyFive = nameColumnStripOffsets(4826);
-assert.ok(fortyFive.length >= 6);
-assert.ok(fortyFive[fortyFive.length - 1].y + fortyFive[fortyFive.length - 1].h >= 4826);
-const phoneScroll = nameColumnStripOffsets(12000);
-assert.ok(phoneScroll[phoneScroll.length - 1].y + phoneScroll[phoneScroll.length - 1].h >= 12000);
+assert.equal(nameColumnFitScale(277, 4826), 1);
+assert.equal(nameColumnFitScale(200, 300), 1);
+assert.ok(Math.abs(nameColumnFitScale(1080, 20000) - 480 / 1080) < 1e-9);
+const wideTall = nameColumnFitScale(2000, 40000);
+assert.ok(wideTall < 1);
+assert.ok(2000 * wideTall <= 480.01);
+assert.ok(2000 * 40000 * wideTall * wideTall <= 6_000_000);
 
 const copied = pairOcrNamesToMembers(
   ["安禾丷", "King爷", "I念秋I", "金为何物 | 夺金", "ChatGPT", "队伍1"],
