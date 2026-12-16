@@ -72,6 +72,7 @@ DATA_URL_RE = re.compile(
 
 _ocr: Any = None
 _ocr_api = ""
+_line_model: Any = None
 _models_ready = False
 _models_error = ""
 _load_lock = threading.Lock()
@@ -323,13 +324,60 @@ def _text_from_any(result: Any) -> tuple[str, float]:
     return text, score
 
 
-def _line_recognizer() -> tuple[Any, str]:
-    """The already-loaded text recognizer. No second model, no detection.
+def _tiny_line_model() -> Any:
+    """Small recognizer for a name list. One CPU thread, no oneDNN.
 
-    A name list is one line per person. Running the document detector
-    on the whole column — or on a stack of lines — is what timed out,
-    killed this process, and reloaded PP-OCRv5 until the machine swapped.
+    This is the phone-style model: a screenshot is already cut into
+    lines, then a tiny recognizer reads them together. The server
+    recognizer on the same lines took several seconds and ran past
+    the page timeout. Ornate glyphs and item names stay on the big
+    model.
     """
+    global _line_model
+    if _line_model is not None:
+        return _line_model
+    from paddlex import create_model
+    from paddlex.inference.models.runners.paddle_static.config import (
+        PaddlePredictorOption,
+    )
+
+    option = PaddlePredictorOption()
+    option.device_type = "cpu"
+    option.cpu_threads = 1
+    option.run_mode = "paddle"
+    _line_model = create_model(
+        "PP-OCRv6_tiny_rec",
+        device="cpu",
+        pp_option=option,
+        batch_size=32,
+    )
+    print("[guild-ocr] name lines use PP-OCRv6_tiny_rec", flush=True)
+    return _line_model
+
+
+def _recognize_tiny_lines(
+    images: list[Image.Image],
+) -> list[tuple[float, str, float]]:
+    """Read name lines in this process. The paddle worker is not involved.
+
+    The worker is a daemon so a hung server model can be killed. The tiny
+    recognizer finishes a long list in a fraction of a second and must
+    stay alive; sending it through that daemon made the process exit
+    after the first list.
+    """
+    import numpy as np
+
+    model = _tiny_line_model()
+    arrays = [np.array(img.convert("RGB")) for img in images]
+    print(f"[guild-ocr] name lines via tiny x{len(arrays)}", flush=True)
+    started = time.time()
+    rows = _recognize_line_batch(model, "rec", arrays)
+    print(f"[guild-ocr] tiny name lines {time.time() - started:.2f}s", flush=True)
+    return rows
+
+
+def _line_recognizer() -> tuple[Any, str]:
+    """Server recognizer, only if the tiny model cannot be loaded."""
     ocr = get_ocr()
     if _ocr_api == "ocr" and hasattr(ocr, "ocr"):
         return ocr, "ocr2"
@@ -1041,11 +1089,16 @@ def recognize_participant_box(images: list[str]) -> dict[str, Any]:
             f"-> {len(lines)} line(s)",
             flush=True,
         )
-        extra, timed_out = run_lines(
-            lines,
-            timeout_sec=PARTICIPANT_LINE_WAIT,
-            budget_sec=PARTICIPANT_LINE_BUDGET,
-        )
+        try:
+            extra = _recognize_tiny_lines(lines)
+            timed_out = False
+        except Exception as exc:
+            print(f"[guild-ocr] tiny name lines failed: {exc}", flush=True)
+            extra, timed_out = run_lines(
+                lines,
+                timeout_sec=PARTICIPANT_LINE_WAIT,
+                budget_sec=PARTICIPANT_LINE_BUDGET,
+            )
         for y, text, score in extra:
             rows.append((order + y, text, score))
         order += 100000.0
@@ -1289,6 +1342,12 @@ def _load_models(force: bool = False) -> None:
             )
             if timed_out:
                 raise RuntimeError("warmup timed out")
+            try:
+                _recognize_tiny_lines(
+                    [Image.new("RGB", (160, 48), (255, 255, 255))]
+                )
+            except Exception as exc:
+                print(f"[guild-ocr] tiny name recognizer not warmed: {exc}", flush=True)
             _models_ready = True
             print("[guild-ocr] models ready", flush=True)
         except Exception as exc:
