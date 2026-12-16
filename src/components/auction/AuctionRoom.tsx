@@ -13,7 +13,7 @@ import {
   formatBeijingDateTime,
   auctionItemStatusLabel,
 } from "@/lib/auction/client";
-import { GavelIcon, StarIcon } from "@/components/Icons";
+import { DiceIcon, GavelIcon, StarIcon } from "@/components/Icons";
 import { DividendReportView } from "./DividendReportView";
 import { AllianceTag } from "./AllianceTag";
 import { AuctionResultsByWinner } from "./AuctionResultsByWinner";
@@ -288,9 +288,13 @@ export function AuctionRoom({
       activeItems.find((i) => i.id === itemId) ||
       ({ id: itemId, startPrice: 0 } as AuctionItem);
     const amount = Number(draftValue(target));
+    const capReached =
+      target.priceCap != null &&
+      !isPinkAuction(target.quality) &&
+      target.status === "rolling";
 
     // Optimistic local bump so the bidder sees the new price immediately.
-    if (member && Number.isFinite(amount) && amount > 0) {
+    if (member && Number.isFinite(amount) && amount > 0 && !capReached) {
       const pink = isPinkAuction(target.quality);
       setRoom((prev) => {
         if (!prev) return prev;
@@ -608,6 +612,44 @@ export function AuctionRoom({
               const isMine =
                 member != null && item.leadingBidderId === member.id;
               const starred = starredSet.has(item.id);
+              const capRoll =
+                item.status === "rolling" &&
+                item.priceCap != null &&
+                !isPinkAuction(item.quality);
+              const diceButton = capRoll ? (
+                <button
+                  type="button"
+                  aria-label={
+                    item.myRollPoints != null
+                      ? `已掷 ${item.myRollPoints} 点`
+                      : "掷点"
+                  }
+                  title={
+                    item.myRollPoints != null
+                      ? `你掷出 ${item.myRollPoints} 点`
+                      : "掷 1–100 点"
+                  }
+                  className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-[#c4895a] bg-[#f4efe4] text-[#2a1c12] disabled:opacity-60"
+                  disabled={
+                    pinkBusy === item.id || item.myRollPoints != null
+                  }
+                  onClick={() => {
+                    if (!member) {
+                      setError("登录后可以掷点");
+                      return;
+                    }
+                    rollPink(item.id);
+                  }}
+                >
+                  {item.myRollPoints != null ? (
+                    <span className="text-base font-bold tabular-nums">
+                      {item.myRollPoints}
+                    </span>
+                  ) : (
+                    <DiceIcon />
+                  )}
+                </button>
+              ) : null;
               return (
                 <article
                   key={item.id}
@@ -748,8 +790,8 @@ export function AuctionRoom({
                           开拍后可出价
                         </p>
                       )}
-                      {item.status === "active" && member && (
-                          <div className="mt-3 flex flex-col gap-2 sm:flex-row">
+                      {(item.status === "active" || capRoll) && member && (
+                          <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center">
                             <input
                               className="field"
                               type="number"
@@ -787,12 +829,16 @@ export function AuctionRoom({
                             >
                               {biddingId === item.id ? "出价中…" : "出价"}
                             </button>
+                            {diceButton}
                           </div>
                       )}
-                      {item.status === "active" && !member && (
-                        <p className="mt-3 text-sm text-[var(--text-muted)]">
-                          请以成员身份登录后出价
-                        </p>
+                      {(item.status === "active" || capRoll) && !member && (
+                        <div className="mt-3 flex items-center gap-3">
+                          <p className="text-sm text-[var(--text-muted)]">
+                            请以成员身份登录后出价
+                          </p>
+                          {diceButton}
+                        </div>
                       )}
                       {item.status === "voting" && (
                         <div className="mt-3 space-y-2">
@@ -841,12 +887,10 @@ export function AuctionRoom({
                           )}
                         </div>
                       )}
-                      {item.status === "rolling" &&
-                        item.priceCap != null &&
-                        !isPinkAuction(item.quality) && (
-                        <div className="mt-3 space-y-2">
+                      {capRoll && (
+                        <div className="mt-2 space-y-1">
                           <p className="text-sm text-[var(--accent-gold)]">
-                            出价已到限价 ¥{item.priceCap}，掷 1–100 点，每人一次。先掷到 100 点的人按限价获得。
+                            已到限价 ¥{item.priceCap}，再出价会失败。点骰子掷 1–100 点，每人一次。
                             {item.remainingSeconds != null
                               ? ` · 剩余 ${formatCountdown(item.remainingSeconds)}`
                               : ""}
@@ -856,30 +900,13 @@ export function AuctionRoom({
                             {item.highRollPoints != null
                               ? `${item.highRollPoints} 点`
                               : "还没有"}
-                          </p>
-                          {item.myRollPoints != null ? (
-                            <p className="text-sm">
-                              我的点数 {item.myRollPoints}
-                              {item.highRollPoints === item.myRollPoints
-                                ? "。你的点数就是当前最高，同分先掷的人优先。"
-                                : ""}
-                            </p>
-                          ) : member ? (
-                            <button
-                              type="button"
-                              className="rounded-xl bg-[#e23d4a] px-5 py-3 text-sm font-semibold disabled:opacity-50"
-                              disabled={pinkBusy === item.id}
-                              onClick={() => rollPink(item.id)}
-                            >
-                              {pinkBusy === item.id ? "掷点中…" : "掷点"}
-                            </button>
-                          ) : (
-                            <p className="text-sm text-[var(--text-muted)]">
-                              登录后可以掷点
-                            </p>
-                          )}
-                          <p className="text-xs text-[var(--text-muted)]">
-                            时间到按最高点数成交，同分先掷的优先。没人掷点则出到限价的人获得。
+                            {item.myRollPoints != null
+                              ? ` · 我的点数 ${item.myRollPoints}`
+                              : ""}
+                            {item.myRollPoints != null &&
+                            item.highRollPoints === item.myRollPoints
+                              ? "。你的点数就是当前最高，同分先掷的人优先。"
+                              : ""}
                           </p>
                         </div>
                       )}

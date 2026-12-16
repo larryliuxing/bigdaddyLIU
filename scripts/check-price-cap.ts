@@ -151,7 +151,7 @@ async function main() {
           memberId: third.id,
           amount: 30,
         }),
-      /不可出价/,
+      /已到限价/,
     );
 
     const low = db.rollPriceCapPoints({

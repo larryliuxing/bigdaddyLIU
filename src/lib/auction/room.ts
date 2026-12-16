@@ -155,6 +155,15 @@ export function buildRoomState(
       priceCap: item.priceCap,
     });
   }
+  for (const item of items) {
+    if (
+      item.status === "rolling" &&
+      item.priceCap != null &&
+      !isPinkAuction(item.quality)
+    ) {
+      minNextBids[item.id] = item.priceCap;
+    }
+  }
 
   let remainingSeconds: number | null = null;
   let remainingLabel = "本场剩余";

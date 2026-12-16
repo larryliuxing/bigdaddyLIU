@@ -3413,6 +3413,13 @@ export function placeBid(input: {
   if (!item || item.sessionId !== input.sessionId) {
     throw new Error("拍品不存在");
   }
+  if (
+    item.status === "rolling" &&
+    item.priceCap != null &&
+    !isPinkAuction(item.quality)
+  ) {
+    throw new Error("已到限价，不能再出价");
+  }
   if (item.status !== "active") {
     throw new Error("该拍品当前不可出价");
   }

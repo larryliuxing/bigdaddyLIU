@@ -157,6 +157,29 @@ export function StarIcon({
   );
 }
 
+export function DiceIcon({ className = "h-7 w-7" }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" className={className} aria-hidden>
+      <rect
+        x="3"
+        y="3"
+        width="18"
+        height="18"
+        rx="4"
+        fill="currentColor"
+        opacity="0.18"
+        stroke="currentColor"
+        strokeWidth="1.6"
+      />
+      <circle cx="8" cy="8" r="1.35" fill="currentColor" />
+      <circle cx="16" cy="8" r="1.35" fill="currentColor" />
+      <circle cx="12" cy="12" r="1.35" fill="currentColor" />
+      <circle cx="8" cy="16" r="1.35" fill="currentColor" />
+      <circle cx="16" cy="16" r="1.35" fill="currentColor" />
+    </svg>
+  );
+}
+
 export function FundIcon() {
   return (
     <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden>
