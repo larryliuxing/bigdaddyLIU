@@ -20,6 +20,24 @@ import type { ItemQuality } from "@/lib/types";
 import { readJsonBodyCapped } from "@/lib/auction/itemImage";
 import { normalizeAlliance } from "@/lib/auction/alliance";
 import { isPinkAuction } from "@/lib/auction/pink";
+
+function readPriceCap(
+  body: Record<string, unknown> | null,
+  quality: ItemQuality,
+  startPrice: number,
+): { error?: string; priceCap: number | null } {
+  if (isPinkAuction(quality)) return { priceCap: null };
+  const raw = body?.priceCap;
+  if (raw == null || raw === "") return { priceCap: null };
+  const cap = Math.round(Number(raw) * 100) / 100;
+  if (!Number.isFinite(cap) || !(cap > 0)) {
+    return { error: "限价必须大于 0", priceCap: null };
+  }
+  if (cap + 1e-9 < startPrice) {
+    return { error: "限价不能低于起拍价", priceCap: null };
+  }
+  return { priceCap: cap };
+}
 import { ANONYMOUS_BIDDER } from "@/lib/auction/bidderPrivacy";
 import { buildRoomState } from "@/lib/auction/room";
 
@@ -128,6 +146,10 @@ export async function POST(request: Request) {
       { status: 400 },
     );
   }
+  const capped = readPriceCap(body, quality, startPrice);
+  if (capped.error) {
+    return NextResponse.json({ error: capped.error }, { status: 400 });
+  }
 
   let session =
     Number.isFinite(requestedSessionId) && requestedSessionId > 0
@@ -161,6 +183,7 @@ export async function POST(request: Request) {
       dividendMemberIds,
       bidMin: isPinkAuction(quality) ? bidMin : null,
       bidMax: isPinkAuction(quality) ? bidMax : null,
+      priceCap: capped.priceCap,
       alliance: normalizeAlliance(body?.alliance) ?? "one",
     });
     return NextResponse.json({ item }, { status: 201 });
@@ -242,6 +265,10 @@ export async function PATCH(request: Request) {
       { status: 400 },
     );
   }
+  const capped = readPriceCap(body, quality, startPrice);
+  if (capped.error) {
+    return NextResponse.json({ error: capped.error }, { status: 400 });
+  }
 
   const item = updateAuctionItem({
     itemId: existing.id,
@@ -251,6 +278,7 @@ export async function PATCH(request: Request) {
     bidIncrement,
     bidMin: isPinkAuction(quality) ? bidMin : null,
     bidMax: isPinkAuction(quality) ? bidMax : null,
+    priceCap: capped.priceCap,
     dividendMemberIds,
     alliance:
       body?.alliance == null

@@ -110,6 +110,13 @@ export interface AuctionItem {
   /** Pink items: bid floor / ceiling. Null for normal items. */
   bidMin: number | null;
   bidMax: number | null;
+  /**
+   * Ordinary lots: bid ceiling. Null means no cap.
+   * The bid that reaches it stops the auction and starts a 1–100 roll.
+   */
+  priceCap: number | null;
+  /** Highest price-cap roll currently on the table. No name attached. */
+  highRollPoints?: number | null;
   voteEndsAt: string | null;
   rollEndsAt: string | null;
   /** Seconds until this lot's bid / vote / roll clock ends. */

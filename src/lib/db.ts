@@ -50,6 +50,7 @@ import {
   pickUnusedRoll,
   resolvePinkContest,
 } from "./auction/pink";
+import { nextBidFloor, PRICE_CAP_ROLL_SECONDS, rollDie } from "./auction/priceCap";
 import { auctionDurationError } from "./auction/duration";
 import {
   applyLastMinuteExtend,
@@ -192,6 +193,15 @@ export function ensureDb(): Database.Database {
       created_at TEXT NOT NULL DEFAULT (datetime('now')),
       UNIQUE(item_id, member_id),
       UNIQUE(item_id, points)
+    );
+
+    CREATE TABLE IF NOT EXISTS auction_price_cap_rolls (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      item_id INTEGER NOT NULL,
+      member_id INTEGER NOT NULL,
+      points INTEGER NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      UNIQUE(item_id, member_id)
     );
 
     CREATE TABLE IF NOT EXISTS auction_events (
@@ -495,6 +505,7 @@ function seedIfEmpty(database: Database.Database) {
   ensureColumn(database, "boss_vote_rounds", "admin_name", "TEXT");
   ensureColumn(database, "auction_items", "bid_min", "REAL");
   ensureColumn(database, "auction_items", "bid_max", "REAL");
+  ensureColumn(database, "auction_items", "price_cap", "REAL");
   ensureColumn(database, "auction_items", "vote_ends_at", "TEXT");
   ensureColumn(database, "auction_items", "roll_ends_at", "TEXT");
   ensureColumn(database, "auction_items", "ends_at", "TEXT");
@@ -644,6 +655,7 @@ function wipeRosterAndAuctionsOnce(database: Database.Database) {
       DELETE FROM boss_presence;
       DELETE FROM boss_chat;
       DELETE FROM auction_item_rolls;
+      DELETE FROM auction_price_cap_rolls;
       DELETE FROM auction_item_votes;
       DELETE FROM members;
     `);
@@ -700,6 +712,7 @@ function prodGoLiveCleanupOnce(database: Database.Database) {
       DELETE FROM auction_item_dividend_lines;
       DELETE FROM auction_dividend_entries;
       DELETE FROM auction_item_rolls;
+      DELETE FROM auction_price_cap_rolls;
       DELETE FROM auction_item_votes;
       DELETE FROM auction_bids;
       DELETE FROM auction_events;
@@ -1441,6 +1454,7 @@ type ItemRow = {
   closed_at: string | null;
   bid_min: number | null;
   bid_max: number | null;
+  price_cap: number | null;
   vote_ends_at: string | null;
   roll_ends_at: string | null;
   balance_applied?: number | null;
@@ -1454,7 +1468,7 @@ const ITEM_COLUMNS = `auction_items.id, auction_items.session_id, auction_items.
   auction_items.sort_order, auction_items.status, auction_items.current_price,
   auction_items.winner_member_id, auction_items.sold_price,
   auction_items.activated_at, auction_items.ends_at, auction_items.closed_at, auction_items.bid_min,
-  auction_items.bid_max, auction_items.vote_ends_at, auction_items.roll_ends_at,
+  auction_items.bid_max, auction_items.price_cap, auction_items.vote_ends_at, auction_items.roll_ends_at,
   auction_items.balance_applied, auction_items.alliance, auction_items.has_image`;
 
 function toSession(row: SessionRow): AuctionSession {
@@ -1534,6 +1548,7 @@ function toItem(
     closedAt: row.closed_at,
     bidMin: row.bid_min ?? null,
     bidMax: row.bid_max ?? null,
+    priceCap: row.price_cap ?? null,
     voteEndsAt: row.vote_ends_at ?? null,
     rollEndsAt: row.roll_ends_at ?? null,
     dividendMemberIds,
@@ -1797,6 +1812,9 @@ export function deleteAuctionSession(sessionId: number): boolean {
         .run(itemId);
       database.prepare(`DELETE FROM auction_item_votes WHERE item_id = ?`).run(itemId);
       database.prepare(`DELETE FROM auction_item_rolls WHERE item_id = ?`).run(itemId);
+      database
+        .prepare(`DELETE FROM auction_price_cap_rolls WHERE item_id = ?`)
+        .run(itemId);
     }
     database.prepare(`DELETE FROM auction_bids WHERE session_id = ?`).run(sessionId);
     database.prepare(`DELETE FROM auction_events WHERE session_id = ?`).run(sessionId);
@@ -1885,6 +1903,7 @@ export function reauctionSession(input: {
       dividendMemberIds: item.dividendMemberIds,
       bidMin: item.bidMin,
       bidMax: item.bidMax,
+      priceCap: item.priceCap,
       alliance: item.alliance ?? "one",
     });
     copyAuctionItemImage(item.id, created.id);
@@ -2293,6 +2312,21 @@ export function setAuctionItemImage(
   return getItemById(itemId, { includeImages: false })!;
 }
 
+function normalizePriceCap(
+  priceCap: number | null | undefined,
+  startPrice: number,
+): number | null {
+  if (priceCap == null) return null;
+  const cap = Math.round(Number(priceCap) * 100) / 100;
+  if (!Number.isFinite(cap) || !(cap > 0)) {
+    throw new Error("限价必须大于 0");
+  }
+  if (cap + 1e-9 < startPrice) {
+    throw new Error("限价不能低于起拍价");
+  }
+  return cap;
+}
+
 export function createAuctionItem(input: {
   sessionId: number;
   name: string;
@@ -2303,6 +2337,7 @@ export function createAuctionItem(input: {
   dividendMemberIds: number[];
   bidMin?: number | null;
   bidMax?: number | null;
+  priceCap?: number | null;
   alliance?: AuctionAlliance | null;
 }): AuctionItem {
   const database = ensureDb();
@@ -2316,6 +2351,7 @@ export function createAuctionItem(input: {
   const bidMin = pink ? (input.bidMin ?? input.startPrice) : null;
   const bidMax = pink ? (input.bidMax ?? null) : null;
   const startPrice = pink ? (bidMin ?? input.startPrice) : input.startPrice;
+  const priceCap = normalizePriceCap(pink ? null : input.priceCap, startPrice);
   const imageData = sanitizeAuctionItemImage(input.imageData);
   const dividendIds = [
     ...new Set(input.dividendMemberIds.map(Number).filter((id) => id > 0)),
@@ -2328,8 +2364,8 @@ export function createAuctionItem(input: {
     const result = database
       .prepare(
         `INSERT INTO auction_items
-         (session_id, name, quality, start_price, bid_increment, image_data, has_image, sort_order, current_price, bid_min, bid_max, alliance)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         (session_id, name, quality, start_price, bid_increment, image_data, has_image, sort_order, current_price, bid_min, bid_max, price_cap, alliance)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         input.sessionId,
@@ -2343,6 +2379,7 @@ export function createAuctionItem(input: {
         startPrice,
         bidMin,
         bidMax,
+        priceCap,
         normalizeAlliance(input.alliance) ?? "one",
       );
     const id = Number(result.lastInsertRowid);
@@ -2377,6 +2414,7 @@ export function updateAuctionItem(input: {
   bidIncrement: number;
   bidMin?: number | null;
   bidMax?: number | null;
+  priceCap?: number | null;
   dividendMemberIds?: number[];
   alliance?: AuctionAlliance | null;
 }): AuctionItem | null {
@@ -2392,13 +2430,17 @@ export function updateAuctionItem(input: {
   const bidMin = pink ? (input.bidMin ?? input.startPrice) : null;
   const bidMax = pink ? (input.bidMax ?? null) : null;
   const startPrice = pink ? (bidMin ?? input.startPrice) : input.startPrice;
+  const priceCap = normalizePriceCap(
+    pink ? null : (input.priceCap ?? null),
+    startPrice,
+  );
 
   const database = ensureDb();
   database
     .prepare(
       `UPDATE auction_items
        SET name = ?, quality = ?, start_price = ?, bid_increment = ?,
-           current_price = ?, bid_min = ?, bid_max = ?, alliance = ?
+           current_price = ?, bid_min = ?, bid_max = ?, price_cap = ?, alliance = ?
        WHERE id = ?`,
     )
     .run(
@@ -2409,6 +2451,7 @@ export function updateAuctionItem(input: {
       startPrice,
       bidMin,
       bidMax,
+      priceCap,
       normalizeAlliance(input.alliance) ?? item.alliance ?? "one",
       input.itemId,
     );
@@ -2453,6 +2496,9 @@ export function deleteAuctionItem(itemId: number): boolean {
     .run(itemId);
   database.prepare(`DELETE FROM auction_item_votes WHERE item_id = ?`).run(itemId);
   database.prepare(`DELETE FROM auction_item_rolls WHERE item_id = ?`).run(itemId);
+  database
+    .prepare(`DELETE FROM auction_price_cap_rolls WHERE item_id = ?`)
+    .run(itemId);
   const result = database
     .prepare(`DELETE FROM auction_items WHERE id = ?`)
     .run(itemId);
@@ -2563,6 +2609,190 @@ function listItemVotes(itemId: number) {
        FROM auction_item_votes WHERE item_id = ?`,
     )
     .all(itemId) as Array<{ voterId: number; candidateId: number }>;
+}
+
+function listPriceCapRolls(itemId: number) {
+  return ensureDb()
+    .prepare(
+      `SELECT id, member_id as memberId, points
+       FROM auction_price_cap_rolls
+       WHERE item_id = ?
+       ORDER BY points DESC, id ASC`,
+    )
+    .all(itemId) as Array<{ id: number; memberId: number; points: number }>;
+}
+
+function awardPriceCapItem(
+  item: AuctionItem,
+  winnerMemberId: number,
+  points: number | null,
+): AuctionItem | null {
+  const cap = item.priceCap;
+  if (cap == null) return getItemById(item.id);
+  const winner = getMemberById(winnerMemberId);
+  const info = ensureDb()
+    .prepare(
+      `UPDATE auction_items
+       SET status = 'sold', winner_member_id = ?, sold_price = ?, current_price = ?, closed_at = ?
+       WHERE id = ? AND status = 'rolling'`,
+    )
+    .run(winnerMemberId, cap, cap, nowIso(), item.id);
+  if (info.changes === 0) return getItemById(item.id);
+  recordItemSale({
+    itemId: item.id,
+    sessionId: item.sessionId,
+    itemName: item.name,
+    quality: item.quality,
+    soldPrice: cap,
+    winnerMemberId,
+    winnerName: winner?.name ?? null,
+  });
+  applyWinnerBalance({
+    memberId: winnerMemberId,
+    auctionSessionId: item.sessionId,
+    itemId: item.id,
+    price: cap,
+  });
+  const detail =
+    points == null
+      ? "限价无人掷点，按到价出价"
+      : points === 100
+        ? "限价掷点 100 点"
+        : `限价掷点 ${points} 点`;
+  addEvent(
+    item.sessionId,
+    "sold",
+    `${item.name} 成交 ¥${cap}，得主 ${winner?.name ?? "未知"}（${detail}）`,
+  );
+  finishSessionIfIdle(item.sessionId);
+  return getItemById(item.id);
+}
+
+function beginPriceCapRoll(item: AuctionItem, cap: number): void {
+  ensureDb()
+    .prepare(
+      `UPDATE auction_items
+       SET status = 'rolling', current_price = ?, roll_ends_at = ?
+       WHERE id = ? AND status = 'active'`,
+    )
+    .run(cap, secondsFromNow(PRICE_CAP_ROLL_SECONDS), item.id);
+  addEvent(
+    item.sessionId,
+    "item",
+    `${item.name} 出价达到限价 ¥${cap}，开始掷 1–100 点。每人一次，先掷到 100 点的人按限价获得。`,
+  );
+}
+
+export function rollPriceCapPoints(input: {
+  itemId: number;
+  memberId: number;
+  random?: () => number;
+}): { points: number; item: AuctionItem } {
+  const database = ensureDb();
+  return database.transaction(() => {
+    const item = getItemById(input.itemId);
+    if (!item || item.priceCap == null || isPinkAuction(item.quality)) {
+      throw new Error("这件拍品不用限价掷点");
+    }
+    if (item.status !== "rolling") throw new Error("掷点已结束");
+    const member = getMemberById(input.memberId);
+    if (!member) throw new Error("成员不存在");
+    if (member.status === "exited") throw new Error("该成员已清退，无法掷点");
+    const existing = database
+      .prepare(
+        `SELECT points FROM auction_price_cap_rolls WHERE item_id = ? AND member_id = ?`,
+      )
+      .get(item.id, input.memberId) as { points: number } | undefined;
+    if (existing) throw new Error(`你已经掷出 ${existing.points} 点`);
+
+    const points = rollDie(input.random);
+    database
+      .prepare(
+        `INSERT INTO auction_price_cap_rolls (item_id, member_id, points) VALUES (?, ?, ?)`,
+      )
+      .run(item.id, input.memberId, points);
+
+    if (points === 100) {
+      const sold = awardPriceCapItem(item, input.memberId, 100);
+      return { points, item: sold ?? item };
+    }
+
+    const prev = database
+      .prepare(
+        `SELECT MAX(points) as high FROM auction_price_cap_rolls
+         WHERE item_id = ? AND member_id != ?`,
+      )
+      .get(item.id, input.memberId) as { high: number | null };
+    const previousHigh = prev?.high ?? 0;
+    if (points > previousHigh) {
+      addEvent(item.sessionId, "item", `${item.name} 当前最高 ${points} 点`);
+    }
+    const updated = getItemById(item.id) ?? item;
+    updated.myRollPoints = points;
+    updated.highRollPoints = Math.max(points, previousHigh);
+    return { points, item: updated };
+  })();
+}
+
+export function resolvePriceCapRoll(
+  itemId: number,
+  force = false,
+): AuctionItem | null {
+  const item = getItemById(itemId);
+  if (!item || item.status !== "rolling") return item;
+  if (item.priceCap == null || isPinkAuction(item.quality)) return item;
+  const timedOut =
+    Boolean(item.rollEndsAt) &&
+    new Date(item.rollEndsAt!).getTime() <= Date.now();
+  if (!force && !timedOut) return item;
+
+  const rolls = listPriceCapRolls(itemId);
+  if (rolls.length > 0) {
+    const winner = [...rolls].sort(
+      (a, b) => b.points - a.points || a.id - b.id,
+    )[0];
+    return awardPriceCapItem(item, winner.memberId, winner.points);
+  }
+
+  const bid = ensureDb()
+    .prepare(
+      `SELECT member_id as memberId FROM auction_bids
+       WHERE item_id = ?
+       ORDER BY amount DESC, id ASC
+       LIMIT 1`,
+    )
+    .get(itemId) as { memberId: number } | undefined;
+  if (!bid) {
+    ensureDb()
+      .prepare(
+        `UPDATE auction_items SET status = 'unsold', closed_at = ? WHERE id = ? AND status = 'rolling'`,
+      )
+      .run(nowIso(), item.id);
+    addEvent(item.sessionId, "unsold", `${item.name} 流拍（限价掷点无人出价）`);
+    finishSessionIfIdle(item.sessionId);
+    return getItemById(item.id);
+  }
+  return awardPriceCapItem(item, bid.memberId, null);
+}
+
+export function attachPriceCapRoomFields(
+  item: AuctionItem,
+  viewerMemberId?: number,
+): AuctionItem {
+  if (item.priceCap == null || isPinkAuction(item.quality)) return item;
+  if (item.status !== "rolling" && item.status !== "sold") return item;
+  const rolls = listPriceCapRolls(item.id);
+  const high = rolls.reduce((max, row) => Math.max(max, row.points), 0);
+  const mine =
+    viewerMemberId != null
+      ? (rolls.find((row) => row.memberId === viewerMemberId)?.points ?? null)
+      : null;
+  return {
+    ...item,
+    myRollPoints: mine,
+    highRollPoints: rolls.length > 0 ? high : null,
+    rolls: [],
+  };
 }
 
 function listItemRolls(itemId: number) {
@@ -3035,6 +3265,17 @@ export function endAuctionSession(sessionId: number): AuctionSession {
   if (!session) throw new Error("拍卖场次不存在");
 
   closeAllActiveItems(sessionId);
+  const rolling = ensureDb()
+    .prepare(
+      `SELECT id FROM auction_items WHERE session_id = ? AND status = 'rolling'`,
+    )
+    .all(sessionId) as Array<{ id: number }>;
+  for (const row of rolling) {
+    const item = getItemById(row.id);
+    if (item && item.priceCap != null && !isPinkAuction(item.quality)) {
+      resolvePriceCapRoll(row.id, true);
+    }
+  }
   return finishSessionIfIdle(sessionId);
 }
 
@@ -3245,13 +3486,22 @@ export function placeBid(input: {
     };
   }
 
-  const minAmount =
-    item.currentPrice === item.startPrice &&
-    !ensureDb()
+  const hasBids = Boolean(
+    ensureDb()
       .prepare(`SELECT id FROM auction_bids WHERE item_id = ? LIMIT 1`)
-      .get(item.id)
-      ? item.startPrice
-      : item.currentPrice + item.bidIncrement;
+      .get(item.id),
+  );
+  const cap = item.priceCap;
+  if (cap != null && input.amount > cap + 1e-9) {
+    throw new Error(`出价不能高于限价 ¥${cap}`);
+  }
+  const minAmount = nextBidFloor({
+    startPrice: item.startPrice,
+    currentPrice: item.currentPrice,
+    bidIncrement: item.bidIncrement,
+    hasBids,
+    priceCap: cap,
+  });
 
   if (input.amount + 1e-9 < minAmount) {
     throw new Error(`出价至少 ¥${minAmount}`);
@@ -3268,7 +3518,8 @@ export function placeBid(input: {
     .prepare(`UPDATE auction_items SET current_price = ? WHERE id = ?`)
     .run(input.amount, item.id);
 
-  maybeExtendItemOnBid(item.id, input.sessionId);
+  const hitCap = cap != null && input.amount + 1e-9 >= cap;
+  if (!hitCap) maybeExtendItemOnBid(item.id, input.sessionId);
 
   addEvent(
     input.sessionId,
@@ -3296,6 +3547,8 @@ export function placeBid(input: {
       `${member.name}出价：¥${input.amount}，势必拿下这件物品`,
     );
   }
+
+  if (hitCap && cap != null) beginPriceCapRoll(item, cap);
 
   const bidRow = ensureDb()
     .prepare(`SELECT * FROM auction_bids WHERE id = ?`)
@@ -3364,7 +3617,14 @@ export function maybeAutoProgress(sessionId: number): AuctionSession | null {
         `SELECT id FROM auction_items WHERE session_id = ? AND status = 'rolling'`,
       )
       .all(sessionId) as Array<{ id: number }>;
-    for (const row of rolling) resolvePinkRolling(row.id);
+    for (const row of rolling) {
+      const item = getItemById(row.id);
+      if (item && item.priceCap != null && !isPinkAuction(item.quality)) {
+        resolvePriceCapRoll(row.id);
+      } else {
+        resolvePinkRolling(row.id);
+      }
+    }
     return finishSessionIfIdle(sessionId);
   }
 

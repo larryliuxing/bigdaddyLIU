@@ -30,6 +30,7 @@ function item(
     alliance: null,
     bidMin: null,
     bidMax: null,
+    priceCap: null,
     voteEndsAt: null,
     rollEndsAt: null,
     ...partial,

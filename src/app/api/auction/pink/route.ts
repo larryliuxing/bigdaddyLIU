@@ -1,6 +1,13 @@
 import { NextResponse } from "next/server";
 import { requireMemberSession } from "@/lib/auth";
-import { castPinkVote, getPublicAuctionSession, rollPinkPoints } from "@/lib/db";
+import {
+  castPinkVote,
+  getItemById,
+  getPublicAuctionSession,
+  rollPinkPoints,
+  rollPriceCapPoints,
+} from "@/lib/db";
+import { isPinkAuction } from "@/lib/auction/pink";
 import { anonymousBidderLabel } from "@/lib/auction/bidderPrivacy";
 import { buildRoomState } from "@/lib/auction/room";
 import type { AuctionItem } from "@/lib/types";
@@ -66,7 +73,13 @@ export async function POST(request: Request) {
     }
 
     if (action === "roll") {
-      const result = rollPinkPoints({ itemId, memberId: member.id });
+      const existing = getItemById(itemId);
+      const result =
+        existing &&
+        existing.priceCap != null &&
+        !isPinkAuction(existing.quality)
+          ? rollPriceCapPoints({ itemId, memberId: member.id })
+          : rollPinkPoints({ itemId, memberId: member.id });
       return NextResponse.json({
         points: result.points,
         item: maskLiveItemNames(result.item, member.id),
