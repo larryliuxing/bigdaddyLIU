@@ -144,10 +144,14 @@ export async function getMemberSession() {
   const session = await verifySessionToken(token);
   if (!session || session.type !== "member") return null;
 
-  // Re-validate against DB so deleted/renamed/exited members cannot keep stale access
+  // Re-validate against DB so deleted or exited members cannot keep stale access.
+  // Do not delete the cookie here. This runs while a page is rendering, and
+  // Next.js only allows cookie writes in a Route Handler or Server Action.
+  // Deleting it threw "Cookies can only be modified in a Server Action or
+  // Route Handler" (E1180) and the old phone login could not open the site.
+  // Treat the stale login as logged out. The next login overwrites the cookie.
   const row = getMemberById(session.id);
   if (!row || row.status === "exited") {
-    jar.delete(MEMBER_COOKIE);
     return null;
   }
 

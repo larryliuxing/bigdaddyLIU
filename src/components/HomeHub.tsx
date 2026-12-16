@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import type { GuildFund, SessionUser } from "@/lib/types";
 import {
+  BalanceIcon,
   ChevronRightIcon,
   FundIcon,
   GavelIcon,
@@ -11,6 +12,7 @@ import {
   TimerIcon,
   TrophyIcon,
 } from "./Icons";
+import { formatBalanceAmount } from "@/lib/balance";
 import { AdminLoginModal } from "./AdminLoginModal";
 import { logoutAndRedirect } from "@/lib/nav";
 import { HOME_CHANGELOG } from "@/lib/changelog";
@@ -23,6 +25,13 @@ const FEATURES = [
     description: "物品竞拍、出价与分红查看",
     iconBg: "linear-gradient(145deg, #4a2424, #2a1616)",
     icon: <GavelIcon />,
+  },
+  {
+    key: "balance",
+    title: "我的余额",
+    description: "每次拍卖分红和还没结算的总额",
+    iconBg: "linear-gradient(145deg, #3a3014, #221c0c)",
+    icon: <BalanceIcon />,
   },
   {
     key: "boss",
@@ -50,9 +59,11 @@ const FEATURES = [
 export function HomeHub({
   user,
   fund,
+  balanceAmount,
 }: {
   user: Extract<SessionUser, { type: "member" }>;
   fund: GuildFund;
+  balanceAmount: number;
 }) {
   const router = useRouter();
   const [showAdmin, setShowAdmin] = useState(false);
@@ -99,6 +110,10 @@ export function HomeHub({
     }
     if (key === "fund") {
       router.push("/fund");
+      return;
+    }
+    if (key === "balance") {
+      router.push("/balance");
       return;
     }
     setToast(`${title} 功能开发中，敬请期待`);
@@ -160,7 +175,9 @@ export function HomeHub({
                     ? currentFund.amount == null
                       ? feature.description
                       : `余额 ${formatFundAmount(currentFund.amount)} · 点开查看明细`
-                    : feature.description}
+                    : feature.key === "balance"
+                      ? `余额 ${formatBalanceAmount(balanceAmount)} · 点开看分红、抵扣和结清`
+                      : feature.description}
                 </span>
               </span>
               <span className="text-[var(--text-muted)]">

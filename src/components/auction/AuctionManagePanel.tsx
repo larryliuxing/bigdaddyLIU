@@ -22,8 +22,14 @@ import {
   sessionLifecycleLabel,
   auctionItemStatusLabel,
 } from "@/lib/auction/client";
-import { AddAuctionItemForm } from "./AddAuctionItemForm";
+import {
+  AddAuctionItemForm,
+  resolveCopyMemberIds,
+} from "./AddAuctionItemForm";
+import { AUCTION_ALLIANCES, type AuctionAlliance } from "@/lib/auction/alliance";
+import { MAX_AUCTION_DURATION_MINUTES } from "@/lib/auction/duration";
 import { isPinkAuction } from "@/lib/auction/pink";
+import { AllianceTag } from "./AllianceTag";
 import { DividendReportView } from "./DividendReportView";
 import {
   AuctionItemLightbox,
@@ -32,7 +38,10 @@ import {
 } from "./AuctionItemImage";
 import { ItemPriceStatsLine } from "./ItemPriceStatsLine";
 import { mergeAuctionRoom } from "@/lib/auction/mergeRoom";
-import { ParticipantOcrPanel } from "./ParticipantOcrPanel";
+import {
+  CopyPreviousParticipantsButton,
+  ParticipantOcrPanel,
+} from "./ParticipantOcrPanel";
 import { LockIcon } from "@/components/Icons";
 
 function statusTone(status: AuctionSessionSummary["status"]) {
@@ -96,6 +105,7 @@ export function AuctionManagePanel({
   const [editingId, setEditingId] = useState<number | null>(null);
   const [editName, setEditName] = useState("");
   const [editQuality, setEditQuality] = useState<AuctionItem["quality"]>("purple");
+  const [editAlliance, setEditAlliance] = useState<AuctionAlliance>("one");
   const [editStartPrice, setEditStartPrice] = useState(5);
   const [editBidIncrement, setEditBidIncrement] = useState(5);
   const [editBidMin, setEditBidMin] = useState(10);
@@ -405,6 +415,7 @@ export function AuctionManagePanel({
     setEditingId(item.id);
     setEditName(item.name);
     setEditQuality(item.quality);
+    setEditAlliance(item.alliance ?? "one");
     setEditStartPrice(item.startPrice);
     setEditBidIncrement(item.bidIncrement);
     setEditBidMin(item.bidMin ?? item.startPrice);
@@ -440,6 +451,7 @@ export function AuctionManagePanel({
           bidMin: isPinkAuction(editQuality) ? editBidMin : null,
           bidMax: isPinkAuction(editQuality) ? editBidMax : null,
           dividendMemberIds: editMemberIds,
+          alliance: editAlliance,
         }),
       });
       const data = await res.json();
@@ -489,7 +501,16 @@ export function AuctionManagePanel({
         return;
       }
       applyDividendPayload(data);
-      setMessage("分红已按拍品留存；可在单项增删成员，总表自动汇总");
+      const fundTax = Number(data.fundTax);
+      if (data.balanceTracked === false) {
+        setMessage("这场是以前的拍卖，不计入余额，战盟基金也不变");
+      } else {
+        setMessage(
+          Number.isFinite(fundTax) && fundTax >= 1
+            ? `分红已记入每人余额，税额 ${fundTax.toLocaleString("zh-CN")} 已转入战盟基金`
+            : "分红已记入每人余额",
+        );
+      }
     } catch {
       setError("网络错误");
     } finally {
@@ -545,6 +566,11 @@ export function AuctionManagePanel({
 
   const session = room?.session;
   const items: AuctionItem[] = room?.items ?? [];
+  const latestItem = items.reduce<(typeof items)[number] | null>(
+    (best, item) => (!best || item.id > best.id ? item : best),
+    null,
+  );
+  const previousMemberIds = latestItem?.dividendMemberIds ?? [];
   const editable = session ? isSessionEditable(session.status) : false;
   const editRoster = initialMembers.filter((m) => m.status !== "exited");
   const editMemberQ = editMemberQuery.trim();
@@ -635,13 +661,13 @@ export function AuctionManagePanel({
                 </label>
                 <label className="block flex-1 space-y-1.5">
                   <span className="text-xs text-[var(--text-muted)]">
-                    时长（分钟）
+                    时长（分钟，最多 12 小时）
                   </span>
                   <input
                     className="field"
                     type="number"
                     min={5}
-                    max={180}
+                    max={MAX_AUCTION_DURATION_MINUTES}
                     value={createDuration}
                     onChange={(e) => setCreateDuration(Number(e.target.value))}
                   />
@@ -798,13 +824,13 @@ export function AuctionManagePanel({
                   </label>
                   <label className="block flex-1 space-y-1.5">
                     <span className="text-xs text-[var(--text-muted)]">
-                      时长（分钟）
+                      时长（分钟，最多 12 小时）
                     </span>
                     <input
                       className="field"
                       type="number"
                       min={5}
-                      max={180}
+                      max={MAX_AUCTION_DURATION_MINUTES}
                       value={editDuration}
                       onChange={(e) => setEditDuration(Number(e.target.value))}
                     />
@@ -927,13 +953,13 @@ export function AuctionManagePanel({
                     </label>
                     <label className="block flex-1 space-y-1.5">
                       <span className="text-xs text-[var(--text-muted)]">
-                        时长（分钟）
+                        时长（分钟，最多 12 小时）
                       </span>
                       <input
                         className="field"
                         type="number"
                         min={5}
-                        max={180}
+                        max={MAX_AUCTION_DURATION_MINUTES}
                         value={reDuration}
                         onChange={(e) => setReDuration(Number(e.target.value))}
                       />
@@ -965,6 +991,9 @@ export function AuctionManagePanel({
               <AddAuctionItemForm
                 members={initialMembers}
                 sessionId={selectedId}
+                previousMemberIds={previousMemberIds}
+                previousMemberNames={latestItem?.dividendMemberNames ?? []}
+                previousAlliance={latestItem?.alliance ?? null}
                 onCreated={() => {
                   setMessage("拍品已添加");
                   void loadDetail(selectedId);
@@ -1007,6 +1036,21 @@ export function AuctionManagePanel({
                     editable &&
                     (item.status === "pending" || item.status === "cancelled");
                   const editing = editingId === item.id;
+                  const earlier = items
+                    .filter((other) => other.id !== item.id)
+                    .sort((a, b) => b.id - a.id)
+                    .find(
+                      (other) =>
+                        (other.dividendMemberIds?.length ?? 0) > 0 ||
+                        (other.dividendMemberNames?.length ?? 0) > 0,
+                    );
+                  const editCopyIds = earlier
+                    ? resolveCopyMemberIds(
+                        editRoster,
+                        earlier.dividendMemberIds ?? [],
+                        earlier.dividendMemberNames ?? [],
+                      )
+                    : [];
                   return (
                     <li key={item.id} className="flex flex-col gap-3 px-4 py-3">
                       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -1040,12 +1084,13 @@ export function AuctionManagePanel({
                             }
                           />
                           <div>
-                            <p className="font-medium">
+                            <p className="flex flex-wrap items-center gap-2 font-medium">
                               <span
                                 className="mr-2 inline-block h-2.5 w-2.5 rounded-full"
                                 style={{ background: q.color }}
                               />
                               {item.name}
+                              <AllianceTag alliance={item.alliance} />
                             </p>
                             <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                               {isPinkAuction(item.quality) ? (
@@ -1173,6 +1218,25 @@ export function AuctionManagePanel({
                               );
                             })}
                           </div>
+                          <div className="flex flex-wrap gap-2 sm:col-span-2">
+                            {AUCTION_ALLIANCES.map((opt) => {
+                              const active = editAlliance === opt.value;
+                              return (
+                                <button
+                                  key={opt.value}
+                                  type="button"
+                                  className={`rounded-lg border px-2 py-1 text-xs ${
+                                    active
+                                      ? "border-white/35 bg-[#2a3350] text-[var(--accent-gold)]"
+                                      : "border-[var(--border-soft)] text-[var(--text-muted)]"
+                                  }`}
+                                  onClick={() => setEditAlliance(opt.value)}
+                                >
+                                  {opt.label}
+                                </button>
+                              );
+                            })}
+                          </div>
                           {isPinkAuction(editQuality) ? (
                             <>
                               <label className="block space-y-1">
@@ -1239,6 +1303,10 @@ export function AuctionManagePanel({
                           <div className="grid gap-3 sm:col-span-2 lg:grid-cols-[1.4fr_1fr]">
                             <div className="rounded-xl border border-[var(--border-soft)] bg-[#121826] p-3">
                               <div className="mb-2 flex flex-wrap items-center gap-2">
+                                <CopyPreviousParticipantsButton
+                                  count={editCopyIds.length}
+                                  onCopy={() => setEditMemberIds(editCopyIds)}
+                                />
                                 <button
                                   type="button"
                                   className={`rounded-lg px-3 py-1.5 text-xs ${editMemberTab === "members" ? "bg-[#2a3350] text-white" : "text-[var(--text-muted)]"}`}
@@ -1312,6 +1380,10 @@ export function AuctionManagePanel({
                                     })
                                   }
                                   resetNonce={editOcrNonce}
+                                  copyPreviousCount={editCopyIds.length}
+                                  onCopyPrevious={() =>
+                                    setEditMemberIds(editCopyIds)
+                                  }
                                 />
                               )}
                             </div>

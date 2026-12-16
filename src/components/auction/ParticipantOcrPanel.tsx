@@ -61,18 +61,50 @@ function memberById(roster: Member[], id: number | null) {
   return roster.find((m) => m.id === id) ?? null;
 }
 
+export function CopyPreviousParticipantsButton({
+  count,
+  onCopy,
+  note,
+}: {
+  count: number;
+  onCopy: () => void;
+  note?: string;
+}) {
+  if (count <= 0) return null;
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <button
+        type="button"
+        className="rounded-lg bg-[#e23d4a] px-3 py-2 text-sm font-semibold text-white"
+        onClick={onCopy}
+      >
+        复制上一件参与人（{count}人）
+      </button>
+      {note ? (
+        <span className="text-xs text-[var(--text-muted)]">{note}</span>
+      ) : null}
+    </div>
+  );
+}
+
 export function ParticipantOcrPanel({
   roster,
   selectedIds,
   onAddMember,
   onAddMembers,
   resetNonce,
+  copyPreviousCount = 0,
+  onCopyPrevious,
+  copyPreviousNote,
 }: {
   roster: Member[];
   selectedIds: number[];
   onAddMember: (id: number) => void;
   onAddMembers: (ids: number[]) => void;
   resetNonce: number;
+  copyPreviousCount?: number;
+  onCopyPrevious?: () => void;
+  copyPreviousNote?: string;
 }) {
   const pasteRef = useRef<HTMLDivElement>(null);
   const imgRef = useRef<HTMLImageElement>(null);
@@ -168,7 +200,7 @@ export function ParticipantOcrPanel({
   async function runOcr(rect: RatioRect) {
     if (!imageSource) return;
     setRecognizing(true);
-    setStatus("正在识别框内人名…");
+    setStatus("正在识别名单…");
     setPickingName(null);
     try {
       const ocr = await recognizeParticipantNamesInRect(imageSource, rect);
@@ -289,6 +321,13 @@ export function ParticipantOcrPanel({
 
   return (
     <div className="space-y-3">
+      {onCopyPrevious ? (
+        <CopyPreviousParticipantsButton
+          count={copyPreviousCount}
+          onCopy={onCopyPrevious}
+          note={copyPreviousNote}
+        />
+      ) : null}
       <div
         ref={pasteRef}
         tabIndex={0}
@@ -296,7 +335,7 @@ export function ParticipantOcrPanel({
         className="rounded-lg border border-dashed border-[rgba(255,255,255,0.15)] px-3 py-3 outline-none focus:border-[rgba(123,108,255,0.5)]"
       >
         <p className="text-xs leading-relaxed text-[var(--text-muted)]">
-          粘贴游戏「参与者」截图后，自己拖框圈出名称列。花体六字名按字模识别，并匹配成员名里的前缀（如六字-灰豆）。对的按确定，不对可重选。
+          粘贴游戏「参与者」截图后，自己拖框圈出名称列。整张都是名单时，点「识别整张图」。长图和短图都是一次读完。花体六字名按字模识别，并匹配成员名里的前缀（如六字-灰豆）。对的按确定，不对可重选。
         </p>
         <div className="mt-2 flex flex-wrap items-center gap-2">
           <label className="btn-ghost cursor-pointer text-xs">
@@ -313,57 +352,73 @@ export function ParticipantOcrPanel({
             />
           </label>
           {imageData && (
-            <button
-              type="button"
-              className="btn-ghost text-xs"
-              onClick={() => {
-                setImageData(null);
-                setImageSource(null);
-                setNameRect(null);
-                setPreview(null);
-                setHits([]);
-                setStatus("");
-              }}
-            >
-              清除图片
-            </button>
+            <>
+              <button
+                type="button"
+                className="rounded-lg bg-[#e23d4a] px-3 py-2 text-xs font-semibold text-white disabled:opacity-50"
+                disabled={recognizing}
+                onClick={() => {
+                  const box = { x: 0, y: 0, w: 1, h: 1 };
+                  setNameRect(box);
+                  void runOcr(box);
+                }}
+              >
+                识别整张图
+              </button>
+              <button
+                type="button"
+                className="btn-ghost text-xs"
+                onClick={() => {
+                  setImageData(null);
+                  setImageSource(null);
+                  setNameRect(null);
+                  setPreview(null);
+                  setHits([]);
+                  setStatus("");
+                }}
+              >
+                清除图片
+              </button>
+            </>
           )}
         </div>
       </div>
 
       {imageData && (
-        <div className="relative overflow-hidden rounded-xl border border-[var(--border-soft)] bg-black">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            ref={imgRef}
-            src={imageData}
-            alt="参与者截图"
-            className="mx-auto max-h-72 w-full object-contain"
-            onLoad={syncFrame}
-          />
-          <div
-            className="absolute inset-0 cursor-crosshair touch-none"
-            onPointerDown={onPointerDown}
-            onPointerMove={onPointerMove}
-            onPointerUp={onPointerUp}
-          />
-          {frame && nameRect && (
-            <span
-              className="pointer-events-none absolute border-2 border-emerald-300 bg-emerald-400/10"
-              style={boxStyle(nameRect, frame)}
+        <div className="max-h-[70vh] overflow-y-auto overscroll-contain rounded-xl border border-[var(--border-soft)] bg-black">
+          <div className="relative">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              ref={imgRef}
+              src={imageData}
+              alt="参与者截图"
+              className="mx-auto block h-auto w-full"
+              onLoad={syncFrame}
             />
-          )}
-          {frame && draftRect && (
-            <span
-              className="pointer-events-none absolute border-2 border-white/80 bg-white/10"
-              style={boxStyle(draftRect, frame)}
+            <div
+              className="absolute inset-0 cursor-crosshair touch-none"
+              onPointerDown={onPointerDown}
+              onPointerMove={onPointerMove}
+              onPointerUp={onPointerUp}
             />
-          )}
-          {recognizing && (
-            <div className="absolute inset-0 z-10 flex items-center justify-center bg-black/45 text-sm">
-              识别中…
-            </div>
-          )}
+            {frame && nameRect && (
+              <span
+                className="pointer-events-none absolute border-2 border-emerald-300 bg-emerald-400/10"
+                style={boxStyle(nameRect, frame)}
+              />
+            )}
+            {frame && draftRect && (
+              <span
+                className="pointer-events-none absolute border-2 border-white/80 bg-white/10"
+                style={boxStyle(draftRect, frame)}
+              />
+            )}
+            {recognizing && (
+              <div className="pointer-events-none absolute inset-0 z-10 bg-black/35">
+                <div className="sticky top-3 text-center text-sm">识别中…</div>
+              </div>
+            )}
+          </div>
         </div>
       )}
 

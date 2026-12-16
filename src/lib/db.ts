@@ -20,12 +20,24 @@ import type {
   GuildFund,
   GuildFundDeletion,
   GuildFundEntry,
+  MemberBalance,
+  MemberBalanceItem,
+  MemberBalanceLedgerEntry,
+  MemberBalanceSession,
   ItemQuality,
   ItemCatalogEntry,
   Member,
   MemberRole,
   MemberRow,
 } from "./types";
+import { normalizeAlliance } from "./auction/alliance";
+import {
+  BALANCE_NOTE_ACCOUNT_MAX,
+  normalizeBalancePayoutAccount,
+  normalizeBalancePayoutNote,
+  type BalancePayoutNoteKind,
+} from "./balance/payoutNote";
+import type { AuctionAlliance } from "./auction/alliance";
 import {
   DEFAULT_AUCTION_TAX_RATE,
   normalizeAuctionTaxRate,
@@ -38,6 +50,7 @@ import {
   pickUnusedRoll,
   resolvePinkContest,
 } from "./auction/pink";
+import { auctionDurationError } from "./auction/duration";
 import {
   applyLastMinuteExtend,
   itemIsDue,
@@ -49,6 +62,11 @@ import {
   isNearName,
   pairOcrNamesToMembers,
 } from "./auction/nameMatch";
+import {
+  CURRENT_ROSTER_NAMES,
+  ROSTER_REPLACE_META_KEY,
+} from "./members/currentRoster";
+import { auctionTaxFundAmount } from "./balance";
 import {
   parseFundAmount,
   parseFundDeposit,
@@ -359,10 +377,57 @@ function seedIfEmpty(database: Database.Database) {
     "TEXT NOT NULL DEFAULT 'in'",
   );
   ensureColumn(database, "guild_fund_entries", "purpose", "TEXT");
+  ensureColumn(database, "guild_fund_entries", "source_key", "TEXT");
+  database.exec(`
+    CREATE TABLE IF NOT EXISTS member_balance_settlements (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      member_id INTEGER NOT NULL,
+      amount REAL NOT NULL,
+      settled_at TEXT NOT NULL DEFAULT (datetime('now')),
+      admin_name TEXT
+    );
+
+    CREATE TABLE IF NOT EXISTS member_balance_settled_sessions (
+      member_id INTEGER NOT NULL,
+      session_id INTEGER NOT NULL,
+      settlement_id INTEGER NOT NULL,
+      amount REAL NOT NULL,
+      PRIMARY KEY (member_id, session_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS member_balance_excluded_sessions (
+      session_id INTEGER PRIMARY KEY
+    );
+
+    CREATE TABLE IF NOT EXISTS auction_balance_pay_excluded (
+      session_id INTEGER PRIMARY KEY
+    );
+
+    CREATE TABLE IF NOT EXISTS member_balance_payments (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      member_id INTEGER NOT NULL,
+      dividend_session_id INTEGER NOT NULL,
+      auction_session_id INTEGER NOT NULL,
+      item_id INTEGER NOT NULL,
+      amount REAL NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_member_balance_payments_member
+      ON member_balance_payments(member_id, dividend_session_id);
+    CREATE INDEX IF NOT EXISTS idx_member_balance_payments_item
+      ON member_balance_payments(item_id);
+
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_guild_fund_source_active
+      ON guild_fund_entries(source_key)
+      WHERE source_key IS NOT NULL AND deleted_at IS NULL;
+  `);
 
   migrateGuildFundLedgerOnce(database);
   wipeRosterAndAuctionsOnce(database);
   prodGoLiveCleanupOnce(database);
+  excludePastAuctionBalancesOnce(database);
+  excludeExistingAuctionsFromBalancePayOnce(database);
 
   const adminCount = database
     .prepare("SELECT COUNT(*) as count FROM admins")
@@ -409,6 +474,9 @@ function seedIfEmpty(database: Database.Database) {
     "TEXT NOT NULL DEFAULT 'active'",
   );
   ensureColumn(database, "members", "exited_at", "TEXT");
+  ensureColumn(database, "members", "balance_note", "TEXT");
+  ensureColumn(database, "members", "balance_note_account", "TEXT");
+  replaceGuildRosterOnce(database);
 
   ensureColumn(database, "bosses", "drops_image", "TEXT");
   ensureColumn(
@@ -430,6 +498,8 @@ function seedIfEmpty(database: Database.Database) {
   ensureColumn(database, "auction_items", "vote_ends_at", "TEXT");
   ensureColumn(database, "auction_items", "roll_ends_at", "TEXT");
   ensureColumn(database, "auction_items", "ends_at", "TEXT");
+  ensureColumn(database, "auction_items", "balance_applied", "REAL");
+  ensureColumn(database, "auction_items", "alliance", "TEXT");
   ensureColumn(
     database,
     "auction_items",
@@ -698,6 +768,154 @@ function prodGoLiveCleanupOnce(database: Database.Database) {
   console.info(
     "[db] prod go-live: removed 测试1-6, cleared auctions, reset admin password",
   );
+}
+
+/** Balances and fund tax start after this deploy. Existing auctions stay out. */
+function excludePastAuctionBalancesOnce(database: Database.Database) {
+  const done = database
+    .prepare(`SELECT value FROM app_meta WHERE key = ?`)
+    .get("balance_epoch_v1") as { value: string } | undefined;
+  if (done) return;
+
+  database
+    .prepare(
+      `INSERT OR IGNORE INTO member_balance_excluded_sessions (session_id)
+       SELECT id FROM auction_sessions
+       WHERE status = 'ended'
+       UNION
+       SELECT DISTINCT session_id FROM auction_item_dividend_lines`,
+    )
+    .run();
+  database
+    .prepare(`INSERT INTO app_meta (key, value) VALUES (?, ?)`)
+    .run("balance_epoch_v1", new Date().toISOString());
+}
+
+/** Auctions that already existed keep a plain 合计应付. New ones spend balance. */
+function excludeExistingAuctionsFromBalancePayOnce(database: Database.Database) {
+  const done = database
+    .prepare(`SELECT value FROM app_meta WHERE key = ?`)
+    .get("balance_pay_epoch_v1") as { value: string } | undefined;
+  if (done) return;
+
+  database
+    .prepare(
+      `INSERT OR IGNORE INTO auction_balance_pay_excluded (session_id)
+       SELECT id FROM auction_sessions`,
+    )
+    .run();
+  database
+    .prepare(`INSERT INTO app_meta (key, value) VALUES (?, ?)`)
+    .run("balance_pay_epoch_v1", new Date().toISOString());
+}
+
+function sessionUsesBalancePay(sessionId: number): boolean {
+  const database = ensureDb();
+  const epoch = database
+    .prepare(`SELECT value FROM app_meta WHERE key = ?`)
+    .get("balance_pay_epoch_v1") as { value: string } | undefined;
+  if (!epoch) return false;
+  const excluded = database
+    .prepare(
+      `SELECT 1 as ok FROM auction_balance_pay_excluded WHERE session_id = ?`,
+    )
+    .get(sessionId) as { ok: number } | undefined;
+  return !excluded;
+}
+
+function sessionExcludedFromBalance(sessionId: number): boolean {
+  const row = ensureDb()
+    .prepare(
+      `SELECT 1 as ok FROM member_balance_excluded_sessions WHERE session_id = ?`,
+    )
+    .get(sessionId) as { ok: number } | undefined;
+  return Boolean(row);
+}
+
+/**
+ * One-shot roster swap. Names already on the new list keep their account.
+ * Everyone else is 清退 (history stays, login and leaderboard go).
+ * Missing names are created with no password.
+ */
+function replaceGuildRosterOnce(database: Database.Database) {
+  const done = database
+    .prepare(`SELECT value FROM app_meta WHERE key = ?`)
+    .get(ROSTER_REPLACE_META_KEY) as { value: string } | undefined;
+  if (done) return;
+
+  const keep = new Set<string>(CURRENT_ROSTER_NAMES);
+  const run = database.transaction(() => {
+    const active = database
+      .prepare(
+        `SELECT id, name FROM members
+         WHERE COALESCE(status, 'active') != 'exited'`,
+      )
+      .all() as Array<{ id: number; name: string }>;
+
+    for (const row of active) {
+      if (keep.has(row.name)) continue;
+      database
+        .prepare(
+          `UPDATE members
+           SET status = 'exited',
+               exited_at = COALESCE(exited_at, datetime('now')),
+               password_hash = NULL
+           WHERE id = ?`,
+        )
+        .run(row.id);
+      database
+        .prepare(`DELETE FROM leaderboard_entries WHERE member_id = ?`)
+        .run(row.id);
+      database
+        .prepare(`DELETE FROM boss_presence WHERE member_id = ?`)
+        .run(row.id);
+    }
+
+    const byName = database.prepare(
+      `SELECT id, status FROM members WHERE name = ?`,
+    );
+    const insert = database.prepare(
+      `INSERT INTO members (name, role, status, password_hash)
+       VALUES (?, 'normal', 'active', NULL)`,
+    );
+    const restore = database.prepare(
+      `UPDATE members
+       SET status = 'active', exited_at = NULL
+       WHERE id = ?`,
+    );
+
+    for (const name of CURRENT_ROSTER_NAMES) {
+      const existing = byName.get(name) as
+        | { id: number; status: string | null }
+        | undefined;
+      if (!existing) {
+        insert.run(name);
+        continue;
+      }
+      if (existing.status === "exited") restore.run(existing.id);
+    }
+
+    database
+      .prepare(
+        `INSERT INTO app_meta (key, value) VALUES (?, ?)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+      )
+      .run(ROSTER_REPLACE_META_KEY, new Date().toISOString());
+  });
+
+  run();
+  console.info(
+    `[db] roster replace: ${CURRENT_ROSTER_NAMES.length} current names`,
+  );
+}
+
+/** Test hook: run the roster swap again on the open database. */
+export function reapplyCurrentRoster() {
+  const database = ensureDb();
+  database
+    .prepare(`DELETE FROM app_meta WHERE key = ?`)
+    .run(ROSTER_REPLACE_META_KEY);
+  replaceGuildRosterOnce(database);
 }
 
 /** Normalize item names so「祝福的生命之石」matches across spaces / case. */
@@ -1225,6 +1443,8 @@ type ItemRow = {
   bid_max: number | null;
   vote_ends_at: string | null;
   roll_ends_at: string | null;
+  balance_applied?: number | null;
+  alliance?: string | null;
   has_image?: number;
   winner_name?: string | null;
 };
@@ -1235,7 +1455,7 @@ const ITEM_COLUMNS = `auction_items.id, auction_items.session_id, auction_items.
   auction_items.winner_member_id, auction_items.sold_price,
   auction_items.activated_at, auction_items.ends_at, auction_items.closed_at, auction_items.bid_min,
   auction_items.bid_max, auction_items.vote_ends_at, auction_items.roll_ends_at,
-  auction_items.has_image`;
+  auction_items.balance_applied, auction_items.alliance, auction_items.has_image`;
 
 function toSession(row: SessionRow): AuctionSession {
   return {
@@ -1295,6 +1515,7 @@ function toItem(
     id: row.id,
     sessionId: row.session_id,
     name: row.name,
+    alliance: normalizeAlliance(row.alliance),
     quality: row.quality,
     startPrice: row.start_price,
     bidIncrement: row.bid_increment,
@@ -1306,6 +1527,8 @@ function toItem(
     winnerMemberId: row.winner_member_id,
     winnerName,
     soldPrice: row.sold_price,
+    balanceApplied:
+      row.balance_applied == null ? null : roundMoney(Number(row.balance_applied)),
     activatedAt: row.activated_at,
     endsAt: row.ends_at ?? null,
     closedAt: row.closed_at,
@@ -1350,6 +1573,10 @@ export function updateAuctionSettings(data: {
   bidExtensionSeconds?: number;
 }): AuctionSettings {
   const current = getAuctionSettings();
+  if (data.durationMinutes != null) {
+    const durationError = auctionDurationError(data.durationMinutes);
+    if (durationError) throw new Error(durationError);
+  }
   ensureDb()
     .prepare(
       `UPDATE auction_settings
@@ -1453,6 +1680,8 @@ export function createDraftSession(input?: {
 }): AuctionSession {
   const settings = getAuctionSettings();
   const duration = input?.durationMinutes ?? settings.durationMinutes;
+  const durationError = auctionDurationError(duration);
+  if (durationError) throw new Error(durationError);
   const taxRate = normalizeAuctionTaxRate(
     input?.taxRate,
     DEFAULT_AUCTION_TAX_RATE,
@@ -1504,6 +1733,9 @@ export function updateSessionSchedule(
   if (!session || session.status === "live" || session.status === "ended") {
     return null;
   }
+  const duration = data.durationMinutes ?? session.durationMinutes;
+  const durationError = auctionDurationError(duration);
+  if (durationError) throw new Error(durationError);
 
   let status: AuctionSessionStatus = "draft";
   if (data.scheduledStart) {
@@ -1523,7 +1755,7 @@ export function updateSessionSchedule(
     )
     .run(
       data.scheduledStart,
-      data.durationMinutes ?? session.durationMinutes,
+      duration,
       normalizeAuctionTaxRate(data.taxRate, session.taxRate),
       data.note ?? session.note,
       status,
@@ -1616,9 +1848,8 @@ export function reauctionSession(input: {
   if (!Number.isFinite(startMs)) throw new Error("请设置开始时间");
 
   const duration = input.durationMinutes ?? source.durationMinutes;
-  if (!(duration >= 5) || !(duration <= 180)) {
-    throw new Error("时长需在 5–180 分钟");
-  }
+  const durationError = auctionDurationError(duration);
+  if (durationError) throw new Error(durationError);
 
   const wanted = [
     ...new Set(input.itemIds.map(Number).filter((id) => id > 0)),
@@ -1654,6 +1885,7 @@ export function reauctionSession(input: {
       dividendMemberIds: item.dividendMemberIds,
       bidMin: item.bidMin,
       bidMax: item.bidMax,
+      alliance: item.alliance ?? "one",
     });
     copyAuctionItemImage(item.id, created.id);
   }
@@ -2071,6 +2303,7 @@ export function createAuctionItem(input: {
   dividendMemberIds: number[];
   bidMin?: number | null;
   bidMax?: number | null;
+  alliance?: AuctionAlliance | null;
 }): AuctionItem {
   const database = ensureDb();
   const maxOrder = database
@@ -2095,8 +2328,8 @@ export function createAuctionItem(input: {
     const result = database
       .prepare(
         `INSERT INTO auction_items
-         (session_id, name, quality, start_price, bid_increment, image_data, has_image, sort_order, current_price, bid_min, bid_max)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         (session_id, name, quality, start_price, bid_increment, image_data, has_image, sort_order, current_price, bid_min, bid_max, alliance)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         input.sessionId,
@@ -2110,6 +2343,7 @@ export function createAuctionItem(input: {
         startPrice,
         bidMin,
         bidMax,
+        normalizeAlliance(input.alliance) ?? "one",
       );
     const id = Number(result.lastInsertRowid);
     for (const memberId of dividendIds) {
@@ -2144,6 +2378,7 @@ export function updateAuctionItem(input: {
   bidMin?: number | null;
   bidMax?: number | null;
   dividendMemberIds?: number[];
+  alliance?: AuctionAlliance | null;
 }): AuctionItem | null {
   const item = getItemById(input.itemId);
   if (!item) return null;
@@ -2163,7 +2398,7 @@ export function updateAuctionItem(input: {
     .prepare(
       `UPDATE auction_items
        SET name = ?, quality = ?, start_price = ?, bid_increment = ?,
-           current_price = ?, bid_min = ?, bid_max = ?
+           current_price = ?, bid_min = ?, bid_max = ?, alliance = ?
        WHERE id = ?`,
     )
     .run(
@@ -2174,6 +2409,7 @@ export function updateAuctionItem(input: {
       startPrice,
       bidMin,
       bidMax,
+      normalizeAlliance(input.alliance) ?? item.alliance ?? "one",
       input.itemId,
     );
 
@@ -2369,6 +2605,12 @@ function finishPinkItem(
     soldPrice: result.amount,
     winnerMemberId: result.memberId,
     winnerName: winner?.name ?? null,
+  });
+  applyWinnerBalance({
+    memberId: result.memberId,
+    auctionSessionId: item.sessionId,
+    itemId: item.id,
+    price: result.amount,
   });
   const reasonLabel =
     result.reason === "votes"
@@ -2724,6 +2966,12 @@ export function closeItem(itemId: number): AuctionItem | null {
       "sold",
       `${item.name} 成交 ¥${topBid.amount}，得主 ${winner?.name ?? "未知"}`,
     );
+    applyWinnerBalance({
+      memberId: topBid.member_id,
+      auctionSessionId: item.sessionId,
+      itemId: item.id,
+      price: topBid.amount,
+    });
   } else {
     ensureDb()
       .prepare(
@@ -3341,10 +3589,85 @@ export function getDividendReport(sessionId: number): DividendReport {
   };
 }
 
+function auctionTaxSourceKey(sessionId: number) {
+  return `auction-tax:${sessionId}`;
+}
+
+function auctionTaxPurpose(sessionId: number) {
+  const session = getSessionById(sessionId);
+  const iso = session?.scheduledStart || session?.startedAt || null;
+  if (!iso) return "拍卖税收";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "拍卖税收";
+  const parts = new Intl.DateTimeFormat("zh-CN", {
+    timeZone: "Asia/Shanghai",
+    month: "numeric",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).formatToParts(date);
+  const get = (type: string) => parts.find((part) => part.type === type)?.value ?? "";
+  const label = `${get("month")}月${get("day")}日 ${get("hour")}:${get("minute")}`;
+  const purpose = `拍卖税收 ${label}`.trim();
+  return purpose.length > 80 ? "拍卖税收" : purpose;
+}
+
+/** Book this session's tax into the guild fund. Recalculating updates the same row. */
+function recordAuctionTaxInFund(
+  sessionId: number,
+  taxTotal: number,
+): number | null {
+  if (sessionExcludedFromBalance(sessionId)) return null;
+  const amount = auctionTaxFundAmount(taxTotal);
+  const database = ensureDb();
+  const sourceKey = auctionTaxSourceKey(sessionId);
+  const existing = database
+    .prepare(
+      `SELECT id FROM guild_fund_entries
+       WHERE source_key = ? AND deleted_at IS NULL`,
+    )
+    .get(sourceKey) as { id: number } | undefined;
+
+  if (amount == null) {
+    if (existing) {
+      database
+        .prepare(
+          `UPDATE guild_fund_entries
+           SET deleted_at = ?, delete_note = ?, deleted_by = ?
+           WHERE id = ? AND deleted_at IS NULL`,
+        )
+        .run(new Date().toISOString(), "重算后这场没有税额", "拍卖", existing.id);
+    }
+    return null;
+  }
+
+  const purpose = auctionTaxPurpose(sessionId);
+  if (existing) {
+    database
+      .prepare(
+        `UPDATE guild_fund_entries
+         SET amount = ?, purpose = ?
+         WHERE id = ? AND deleted_at IS NULL`,
+      )
+      .run(amount, purpose, existing.id);
+    return amount;
+  }
+
+  database
+    .prepare(
+      `INSERT INTO guild_fund_entries
+       (amount, transferred_at, created_by, kind, purpose, source_key)
+       VALUES (?, ?, ?, 'in', ?, ?)`,
+    )
+    .run(amount, new Date().toISOString(), "拍卖", purpose, sourceKey);
+  return amount;
+}
+
 export function calculateDividends(
   sessionId: number,
   taxRateOverride?: number,
-): DividendReport {
+): { report: DividendReport; fundTax: number | null; balanceTracked: boolean } {
   const session = getSessionById(sessionId);
   if (!session) throw new Error("场次不存在");
   if (session.status !== "ended") {
@@ -3412,12 +3735,20 @@ export function calculateDividends(
   tx();
 
   rebuildSessionDividendTotals(sessionId);
+  const report = getDividendReport(sessionId);
+  const balanceTracked = !sessionExcludedFromBalance(sessionId);
+  const fundTax = balanceTracked
+    ? recordAuctionTaxInFund(sessionId, report.summary.taxTotal)
+    : null;
+  const taxLabel = `已计算分红（税率 ${(taxRate * 100).toFixed(1)}%）`;
   addEvent(
     sessionId,
     "dividend",
-    `已计算分红（税率 ${(taxRate * 100).toFixed(1)}%）`,
+    balanceTracked && fundTax != null
+      ? `${taxLabel}，税额 ${fundTax} 已记入战盟基金`
+      : taxLabel,
   );
-  return getDividendReport(sessionId);
+  return { report, fundTax, balanceTracked };
 }
 
 export function setItemDividendMembers(
@@ -3539,6 +3870,476 @@ export function listDividends(
     note: r.note,
     belowThreshold: r.member_id != null ? below.has(r.member_id) : false,
   }));
+}
+
+function balanceSessionLabel(iso: string | null) {
+  if (!iso) return "拍卖";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "拍卖";
+  const parts = new Intl.DateTimeFormat("zh-CN", {
+    timeZone: "Asia/Shanghai",
+    year: "numeric",
+    month: "numeric",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).formatToParts(date);
+  const get = (type: string) => parts.find((part) => part.type === type)?.value ?? "";
+  return `${get("year")}年${get("month")}月${get("day")}日 ${get("hour")}:${get("minute")}`;
+}
+
+type UnsettledShareRow = {
+  member_id: number;
+  session_id: number;
+  share_amount: number;
+  item_name: string;
+  session_at: string | null;
+};
+
+function listUnsettledShareRows(): UnsettledShareRow[] {
+  return ensureDb()
+    .prepare(
+      `SELECT l.member_id, l.session_id, l.share_amount,
+              COALESCE(i.name, '拍品') AS item_name,
+              COALESCE(s.scheduled_start, s.created_at) AS session_at
+       FROM auction_item_dividend_lines l
+       LEFT JOIN auction_items i ON i.id = l.item_id
+       LEFT JOIN auction_sessions s ON s.id = l.session_id
+       WHERE l.member_id IS NOT NULL
+         AND l.is_temporary = 0
+         AND NOT EXISTS (
+           SELECT 1 FROM member_balance_excluded_sessions x
+           WHERE x.session_id = l.session_id
+         )
+         AND NOT EXISTS (
+           SELECT 1 FROM member_balance_settled_sessions b
+           WHERE b.member_id = l.member_id AND b.session_id = l.session_id
+         )
+       ORDER BY l.member_id ASC, session_at DESC, l.session_id DESC, l.id ASC`,
+    )
+    .all() as UnsettledShareRow[];
+}
+
+function loadBalancePaymentSums(): Map<string, number> {
+  const rows = ensureDb()
+    .prepare(
+      `SELECT member_id, dividend_session_id, SUM(amount) as amount
+       FROM member_balance_payments
+       GROUP BY member_id, dividend_session_id`,
+    )
+    .all() as Array<{
+    member_id: number;
+    dividend_session_id: number;
+    amount: number;
+  }>;
+  const sums = new Map<string, number>();
+  for (const row of rows) {
+    sums.set(
+      `${row.member_id}:${row.dividend_session_id}`,
+      roundMoney(Number(row.amount) || 0),
+    );
+  }
+  return sums;
+}
+
+function consumeBalancePayments(
+  memberId: number,
+  sessions: MemberBalanceSession[],
+  paid: Map<string, number>,
+): MemberBalanceSession[] {
+  const next: MemberBalanceSession[] = [];
+  for (const session of sessions) {
+    const used = paid.get(`${memberId}:${session.sessionId}`) ?? 0;
+    if (used < 0.005) {
+      next.push(session);
+      continue;
+    }
+    const left = roundMoney(session.amount - used);
+    if (left < 0.005) continue;
+    next.push({
+      ...session,
+      amount: left,
+      items: [
+        ...session.items,
+        { itemName: "抵扣成交", shareAmount: roundMoney(-used) },
+      ],
+    });
+  }
+  return next;
+}
+
+/**
+ * Spend the winner's dividend balance on a sale.
+ * Already-built auctions are skipped. The amount landed on the item so the
+ * results table can still show it after the balance drops.
+ */
+export function applyWinnerBalance(input: {
+  memberId: number;
+  auctionSessionId: number;
+  itemId: number;
+  price: number;
+}): number {
+  if (!(input.memberId > 0) || !(input.price > 0)) return 0;
+  if (!sessionUsesBalancePay(input.auctionSessionId)) return 0;
+  const database = ensureDb();
+  const existing = database
+    .prepare(`SELECT balance_applied FROM auction_items WHERE id = ?`)
+    .get(input.itemId) as { balance_applied: number | null } | undefined;
+  if (!existing) return 0;
+  if (existing.balance_applied != null) {
+    return roundMoney(Number(existing.balance_applied) || 0);
+  }
+
+  const balance = getMemberBalance(input.memberId);
+  const apply = roundMoney(
+    Math.min(input.price, Math.max(0, balance?.amount ?? 0)),
+  );
+  const sessions = [...(balance?.sessions ?? [])].sort(
+    (a, b) => a.sessionId - b.sessionId,
+  );
+  const insert = database.prepare(
+    `INSERT INTO member_balance_payments
+     (member_id, dividend_session_id, auction_session_id, item_id, amount)
+     VALUES (?, ?, ?, ?, ?)`,
+  );
+  const tx = database.transaction(() => {
+    let left = apply;
+    for (const session of sessions) {
+      if (left < 0.005) break;
+      const take = roundMoney(Math.min(left, session.amount));
+      if (take < 0.005) continue;
+      insert.run(
+        input.memberId,
+        session.sessionId,
+        input.auctionSessionId,
+        input.itemId,
+        take,
+      );
+      left = roundMoney(left - take);
+    }
+    database
+      .prepare(
+        `UPDATE auction_items SET balance_applied = ? WHERE id = ? AND balance_applied IS NULL`,
+      )
+      .run(apply, input.itemId);
+  });
+  tx();
+  return apply;
+}
+
+function sessionsFromShareRows(rows: UnsettledShareRow[]): MemberBalanceSession[] {
+  const sessions: MemberBalanceSession[] = [];
+  for (const row of rows) {
+    const share = roundMoney(Number(row.share_amount) || 0);
+    let session = sessions.find((item) => item.sessionId === row.session_id);
+    if (!session) {
+      session = {
+        sessionId: row.session_id,
+        label: balanceSessionLabel(row.session_at),
+        amount: 0,
+        items: [],
+      };
+      sessions.push(session);
+    }
+    session.items.push({ itemName: row.item_name, shareAmount: share });
+    session.amount = roundMoney(session.amount + share);
+  }
+  return sessions;
+}
+
+function loadBalanceNotes(): Map<
+  number,
+  { note: BalancePayoutNoteKind; account: string | null }
+> {
+  const rows = ensureDb()
+    .prepare(
+      `SELECT id, balance_note, balance_note_account FROM members`,
+    )
+    .all() as Array<{
+    id: number;
+    balance_note: string | null;
+    balance_note_account: string | null;
+  }>;
+  const notes = new Map<
+    number,
+    { note: BalancePayoutNoteKind; account: string | null }
+  >();
+  for (const row of rows) {
+    const note = normalizeBalancePayoutNote(row.balance_note);
+    const account = normalizeBalancePayoutAccount(row.balance_note_account);
+    notes.set(row.id, {
+      note,
+      account: note === "transfer" && account ? account : null,
+    });
+  }
+  return notes;
+}
+
+export function setMemberBalanceNote(
+  memberId: number,
+  note: unknown,
+  account: unknown,
+): { payoutNote: BalancePayoutNoteKind; payoutAccount: string | null } {
+  const member = getMemberById(memberId);
+  if (!member) throw new Error("成员不存在");
+  if (member.status === "exited") throw new Error("该成员已清退");
+  const kind = normalizeBalancePayoutNote(note);
+  let stored: string | null = null;
+  let storedAccount: string | null = null;
+  if (kind === "hold") {
+    stored = "hold";
+  } else if (kind === "transfer") {
+    const cleaned = normalizeBalancePayoutAccount(account);
+    if (!cleaned) throw new Error("请填写支付宝账号或微信");
+    if (cleaned.length > BALANCE_NOTE_ACCOUNT_MAX) throw new Error("账号太长");
+    stored = "transfer";
+    storedAccount = cleaned;
+  }
+  ensureDb()
+    .prepare(
+      `UPDATE members SET balance_note = ?, balance_note_account = ? WHERE id = ?`,
+    )
+    .run(stored, storedAccount, memberId);
+  return {
+    payoutNote: kind === "hold" || kind === "transfer" ? kind : "unset",
+    payoutAccount: storedAccount,
+  };
+}
+
+export function listMemberBalances(): MemberBalance[] {
+  const rows = listUnsettledShareRows();
+  const byMember = new Map<number, UnsettledShareRow[]>();
+  for (const row of rows) {
+    const list = byMember.get(row.member_id) ?? [];
+    list.push(row);
+    byMember.set(row.member_id, list);
+  }
+  const members = listMembers({ includeExited: true }).filter(
+    (member) => member.status !== "exited" || byMember.has(member.id),
+  );
+  const paid = loadBalancePaymentSums();
+  const notes = loadBalanceNotes();
+  const balances = members.map((member) => {
+    const sessions = consumeBalancePayments(
+      member.id,
+      sessionsFromShareRows(byMember.get(member.id) ?? []),
+      paid,
+    );
+    const amount = roundMoney(
+      sessions.reduce((sum, session) => sum + session.amount, 0),
+    );
+    const note = notes.get(member.id);
+    return {
+      memberId: member.id,
+      memberName: member.name,
+      status: member.status === "exited" ? ("exited" as const) : ("active" as const),
+      amount,
+      payoutNote: note?.note ?? "unset",
+      payoutAccount: note?.account ?? null,
+      sessions,
+    };
+  });
+  balances.sort((a, b) => b.amount - a.amount || a.memberName.localeCompare(b.memberName, "zh"));
+  return balances;
+}
+
+export function getMemberBalance(memberId: number): MemberBalance | null {
+  const member = getMemberById(memberId);
+  if (!member) return null;
+  const found = listMemberBalances().find(
+    (balance) => balance.memberId === memberId,
+  );
+  if (found) return found;
+  const note = loadBalanceNotes().get(memberId);
+  return {
+    memberId: member.id,
+    memberName: member.name,
+    status: member.status === "exited" ? "exited" : "active",
+    amount: 0,
+    payoutNote: note?.note ?? "unset",
+    payoutAccount: note?.account ?? null,
+    sessions: [],
+  };
+}
+
+function ledgerTime(value: string | null | undefined): string | null {
+  if (!value) return null;
+  const text = value.trim();
+  if (!text) return null;
+  if (text.includes("T")) return text;
+  return `${text.replace(" ", "T")}Z`;
+}
+
+export function listMemberBalanceLedger(
+  memberId: number,
+): MemberBalanceLedgerEntry[] {
+  const database = ensureDb();
+  const dividendRows = database
+    .prepare(
+      `SELECT l.session_id, l.share_amount,
+              COALESCE(i.name, '拍品') AS item_name,
+              COALESCE(s.scheduled_start, s.created_at) AS session_at
+       FROM auction_item_dividend_lines l
+       LEFT JOIN auction_items i ON i.id = l.item_id
+       LEFT JOIN auction_sessions s ON s.id = l.session_id
+       WHERE l.member_id = ?
+         AND l.is_temporary = 0
+         AND NOT EXISTS (
+           SELECT 1 FROM member_balance_excluded_sessions x
+           WHERE x.session_id = l.session_id
+         )
+       ORDER BY l.id ASC`,
+    )
+    .all(memberId) as Array<{
+    session_id: number;
+    share_amount: number;
+    item_name: string;
+    session_at: string | null;
+  }>;
+
+  const dividends = new Map<
+    number,
+    { at: string | null; amount: number; items: MemberBalanceItem[] }
+  >();
+  for (const row of dividendRows) {
+    const share = roundMoney(Number(row.share_amount) || 0);
+    const existing = dividends.get(row.session_id);
+    if (existing) {
+      existing.amount = roundMoney(existing.amount + share);
+      existing.items.push({ itemName: row.item_name, shareAmount: share });
+      continue;
+    }
+    dividends.set(row.session_id, {
+      at: ledgerTime(row.session_at),
+      amount: share,
+      items: [{ itemName: row.item_name, shareAmount: share }],
+    });
+  }
+
+  const settlements = database
+    .prepare(
+      `SELECT id, amount, settled_at
+       FROM member_balance_settlements
+       WHERE member_id = ?
+       ORDER BY id ASC`,
+    )
+    .all(memberId) as Array<{
+    id: number;
+    amount: number;
+    settled_at: string | null;
+  }>;
+
+  const offsets = database
+    .prepare(
+      `SELECT p.auction_session_id, SUM(p.amount) AS amount,
+              COALESCE(s.scheduled_start, s.created_at) AS session_at
+       FROM member_balance_payments p
+       LEFT JOIN auction_sessions s ON s.id = p.auction_session_id
+       WHERE p.member_id = ?
+       GROUP BY p.auction_session_id`,
+    )
+    .all(memberId) as Array<{
+    auction_session_id: number;
+    amount: number;
+    session_at: string | null;
+  }>;
+
+  const entries: MemberBalanceLedgerEntry[] = [];
+  for (const [sessionId, dividend] of dividends) {
+    if (dividend.amount < 0.005) continue;
+    entries.push({
+      id: `div:${sessionId}`,
+      kind: "dividend",
+      at: dividend.at,
+      label: balanceSessionLabel(dividend.at),
+      title: "拍卖分红转入",
+      detail: null,
+      amount: dividend.amount,
+      items: dividend.items,
+    });
+  }
+  for (const row of settlements) {
+    const amount = roundMoney(Number(row.amount) || 0);
+    if (amount < 0.005) continue;
+    const at = ledgerTime(row.settled_at);
+    entries.push({
+      id: `settle:${row.id}`,
+      kind: "settle",
+      at,
+      label: balanceSessionLabel(at),
+      title: "结清",
+      detail: null,
+      amount: roundMoney(-amount),
+      items: [],
+    });
+  }
+  for (const row of offsets) {
+    const amount = roundMoney(Number(row.amount) || 0);
+    if (amount < 0.005) continue;
+    const at = ledgerTime(row.session_at);
+    entries.push({
+      id: `off:${row.auction_session_id}`,
+      kind: "offset",
+      at,
+      label: balanceSessionLabel(at),
+      title: "拍卖抵扣",
+      detail: null,
+      amount: roundMoney(-amount),
+      items: [],
+    });
+  }
+
+  entries.sort((a, b) => {
+    const aTime = a.at ? new Date(a.at).getTime() : 0;
+    const bTime = b.at ? new Date(b.at).getTime() : 0;
+    const aMs = Number.isNaN(aTime) ? 0 : aTime;
+    const bMs = Number.isNaN(bTime) ? 0 : bTime;
+    if (bMs !== aMs) return bMs - aMs;
+    return a.title.localeCompare(b.title, "zh");
+  });
+  return entries;
+}
+
+export function settleMemberBalance(
+  memberId: number,
+  adminName: string,
+): MemberBalance {
+  const current = getMemberBalance(memberId);
+  if (!current) throw new Error("成员不存在");
+  if (current.amount < 0.005 || current.sessions.length === 0) {
+    throw new Error("没有未结算的分红");
+  }
+  const database = ensureDb();
+  const tx = database.transaction(() => {
+    const info = database
+      .prepare(
+        `INSERT INTO member_balance_settlements (member_id, amount, admin_name)
+         VALUES (?, ?, ?)`,
+      )
+      .run(memberId, current.amount, adminName.trim() || "管理员");
+    const settlementId = Number(info.lastInsertRowid);
+    const insert = database.prepare(
+      `INSERT INTO member_balance_settled_sessions
+       (member_id, session_id, settlement_id, amount)
+       VALUES (?, ?, ?, ?)`,
+    );
+    for (const session of current.sessions) {
+      insert.run(memberId, session.sessionId, settlementId, session.amount);
+    }
+  });
+  try {
+    tx();
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "";
+    if (message.includes("UNIQUE") || message.includes("PRIMARY")) {
+      throw new Error("已经结算过了");
+    }
+    throw error;
+  }
+  const next = getMemberBalance(memberId);
+  if (!next) throw new Error("成员不存在");
+  return next;
 }
 
 export function matchNamesFromText(text: string): {
@@ -3844,12 +4645,14 @@ export function updateGuildFundEntry(input: {
   const database = ensureDb();
   const existing = database
     .prepare(
-      `SELECT kind FROM guild_fund_entries WHERE id = ? AND deleted_at IS NULL`,
+      `SELECT kind, purpose FROM guild_fund_entries WHERE id = ? AND deleted_at IS NULL`,
     )
-    .get(input.id) as { kind: string | null } | undefined;
+    .get(input.id) as { kind: string | null; purpose: string | null } | undefined;
   if (!existing) return null;
   const purpose =
-    existing.kind === "out" ? parseFundNote(input.purpose) : null;
+    existing.kind === "out"
+      ? parseFundNote(input.purpose)
+      : existing.purpose?.trim() || null;
   if (existing.kind === "out" && !purpose) {
     throw new Error("invalid fund purpose");
   }

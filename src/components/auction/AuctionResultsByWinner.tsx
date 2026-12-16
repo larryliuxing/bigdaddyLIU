@@ -8,7 +8,9 @@ import {
 import {
   formatAuctionYuan,
   groupAuctionResultsByWinner,
+  winnerPayBreakdown,
 } from "@/lib/auction/resultGroups";
+import { AllianceTag } from "./AllianceTag";
 import {
   AuctionItemThumb,
   type AuctionItemViewerPayload,
@@ -49,6 +51,7 @@ export function AuctionResultsByWinner({
         const isSelf =
           highlightMemberId != null &&
           group.winnerMemberId === highlightMemberId;
+        const pay = winnerPayBreakdown(group);
         return (
           <div
             key={group.key}
@@ -71,10 +74,26 @@ export function AuctionResultsByWinner({
                 </p>
               </div>
               <div className="shrink-0 text-right">
-                <p className="text-xs text-[var(--text-muted)]">合计应付</p>
-                <p className="text-base font-semibold tabular-nums text-[var(--accent-gold)]">
-                  {formatAuctionYuan(group.total)}
-                </p>
+                {pay.usesBalance ? (
+                  <>
+                    <p className="text-xs text-[var(--text-muted)]">
+                      应付 {formatAuctionYuan(pay.owed)}
+                    </p>
+                    <p className="text-xs text-[var(--text-muted)]">
+                      余额 {formatAuctionYuan(pay.balance)}
+                    </p>
+                    <p className="text-base font-semibold tabular-nums text-[var(--accent-gold)]">
+                      要转 {formatAuctionYuan(pay.transfer)}
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <p className="text-xs text-[var(--text-muted)]">合计应付</p>
+                    <p className="text-base font-semibold tabular-nums text-[var(--accent-gold)]">
+                      {formatAuctionYuan(group.total)}
+                    </p>
+                  </>
+                )}
               </div>
             </div>
             <ul className="divide-y divide-[var(--border-soft)]">
@@ -145,12 +164,15 @@ function ResultItemRow({
             })
           }
         />
-        <span className="truncate">
-          <span
-            className="mr-2 inline-block h-2 w-2 rounded-full"
-            style={{ background: qualityMeta(item.quality).color }}
-          />
-          {item.name}
+        <span className="flex min-w-0 items-center gap-2">
+          <span className="truncate">
+            <span
+              className="mr-2 inline-block h-2 w-2 rounded-full"
+              style={{ background: qualityMeta(item.quality).color }}
+            />
+            {item.name}
+          </span>
+          <AllianceTag alliance={item.alliance} />
         </span>
       </div>
       <span className="shrink-0 tabular-nums text-[var(--text-muted)]">

@@ -199,6 +199,7 @@ function BossCard({
       className={`boss-card boss-tile boss-tier-${tag.tier} flex min-w-0 flex-col ${isReady ? "is-ready" : ""} ${isUrgent ? "is-urgent" : ""}`}
       style={{ ["--boss-fx" as string]: tag.color }}
       title={[
+        `刷新率 ${boss.spawnRate}%`,
         `最后击杀 ${formatBeijingDateTime(boss.lastKillAt)}`,
         `下次刷新 ${formatBeijingDateTime(boss.nextSpawnAt)}`,
         markTitle ? `上次记录 ${markTitle}` : "",
@@ -244,7 +245,7 @@ function BossCard({
           {boss.name}
         </h3>
         <span className="boss-rarity shrink-0" style={{ color: tag.color }}>
-          {tag.label}
+          {tag.label} {boss.spawnRate}%
         </span>
         <button
           type="button"

@@ -128,7 +128,7 @@ async function main() {
           scheduledStart: when,
           durationMinutes: 2,
         }),
-      /时长需在 5–180 分钟/,
+      /时长需在 5 分钟到 12 小时之间/,
     );
 
     const all = db.reauctionSession({

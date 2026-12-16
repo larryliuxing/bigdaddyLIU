@@ -18,7 +18,9 @@ import {
 } from "@/lib/db";
 import type { ItemQuality } from "@/lib/types";
 import { readJsonBodyCapped } from "@/lib/auction/itemImage";
+import { normalizeAlliance } from "@/lib/auction/alliance";
 import { isPinkAuction } from "@/lib/auction/pink";
+import { ANONYMOUS_BIDDER } from "@/lib/auction/bidderPrivacy";
 import { buildRoomState } from "@/lib/auction/room";
 
 export const runtime = "nodejs";
@@ -48,9 +50,12 @@ export async function GET(request: Request) {
     : getLatestSession();
 
   const items = session ? listItems(session.id, { includeImages: false }) : [];
+  const hideNames = session != null && session.status !== "ended";
   const statsMap = mapPriceStatsByNames(items.map((i) => i.name));
   const withStats = items.map((item) => ({
     ...item,
+    winnerName:
+      hideNames && item.winnerMemberId ? ANONYMOUS_BIDDER : item.winnerName,
     priceStats: statsMap.get(normalizeItemNameKey(item.name)) ?? null,
   }));
 
@@ -156,6 +161,7 @@ export async function POST(request: Request) {
       dividendMemberIds,
       bidMin: isPinkAuction(quality) ? bidMin : null,
       bidMax: isPinkAuction(quality) ? bidMax : null,
+      alliance: normalizeAlliance(body?.alliance) ?? "one",
     });
     return NextResponse.json({ item }, { status: 201 });
   } catch (error) {
@@ -246,6 +252,10 @@ export async function PATCH(request: Request) {
     bidMin: isPinkAuction(quality) ? bidMin : null,
     bidMax: isPinkAuction(quality) ? bidMax : null,
     dividendMemberIds,
+    alliance:
+      body?.alliance == null
+        ? existing.alliance
+        : (normalizeAlliance(body.alliance) ?? existing.alliance ?? "one"),
   });
   if (!item) {
     return NextResponse.json(

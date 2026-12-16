@@ -1,3 +1,6 @@
+import type { AuctionAlliance } from "./auction/alliance";
+
+export type { AuctionAlliance };
 export type MemberRole = "normal" | "officer" | "leader";
 export type MemberStatus = "active" | "exited";
 
@@ -80,6 +83,8 @@ export interface AuctionItem {
   id: number;
   sessionId: number;
   name: string;
+  /** Which guild the lot belongs to. Null on lots listed before this choice existed. */
+  alliance: AuctionAlliance | null;
   quality: ItemQuality;
   startPrice: number;
   bidIncrement: number;
@@ -90,6 +95,12 @@ export interface AuctionItem {
   winnerMemberId: number | null;
   winnerName: string | null;
   soldPrice: number | null;
+  /**
+   * Balance spent on this sale. Null means this auction does not spend
+   * balance (sessions that already existed). Zero means it does, and the
+   * winner had nothing to spend.
+   */
+  balanceApplied: number | null;
   activatedAt: string | null;
   /** Per-lot close time. Last-minute bids only push this item out. */
   endsAt: string | null;
@@ -202,6 +213,45 @@ export interface ItemDividendGroup {
   taxAmount: number;
   poolAmount: number;
   lines: ItemDividendLine[];
+}
+
+export interface MemberBalanceItem {
+  itemName: string;
+  shareAmount: number;
+}
+
+/** One auction's unpaid shares for a member. */
+export interface MemberBalanceSession {
+  sessionId: number;
+  label: string;
+  amount: number;
+  items: MemberBalanceItem[];
+}
+
+export interface MemberBalance {
+  memberId: number;
+  memberName: string;
+  status: "active" | "exited";
+  amount: number;
+  /** hold = keep the money for later purchases. transfer = pay out via Alipay/WeChat. unset = not chosen. */
+  payoutNote: "hold" | "transfer" | "unset";
+  /** Filled only when payoutNote is transfer. */
+  payoutAccount: string | null;
+  sessions: MemberBalanceSession[];
+}
+
+export type MemberBalanceLedgerKind = "dividend" | "settle" | "offset";
+
+/** One line on the member balance page: credit, cash settlement, or auction offset. */
+export interface MemberBalanceLedgerEntry {
+  id: string;
+  kind: MemberBalanceLedgerKind;
+  at: string | null;
+  label: string;
+  title: string;
+  detail: string | null;
+  amount: number;
+  items: MemberBalanceItem[];
 }
 
 export interface DividendSummary {

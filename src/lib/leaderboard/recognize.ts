@@ -5,6 +5,7 @@ import {
   buildNameClickCrops,
   buildPowerClickCrops,
   buildPowerClickPreview,
+  cropNameRectForOcr,
   cropRectDataUrl,
 } from "./preprocess";
 import type { RatioRect } from "./regions";
@@ -115,7 +116,10 @@ export async function recognizePowerInRect(
   image: File | Blob | string,
   rect: RatioRect,
 ): Promise<PowerOcrResult> {
-  const previewDataUrl = await cropRectDataUrl(image, rect, 2);
+  const previewDataUrl = await cropRectDataUrl(image, rect, 2, {
+    maxWidth: 480,
+    maxHeight: 140,
+  });
   const result = await recognizeWithPaddle(
     [previewDataUrl],
     "leaderboard_power",
@@ -144,13 +148,14 @@ export async function recognizePowerInRect(
 }
 
 /**
- * Drag-box character name. Same crop style as the auction name box.
+ * Drag-box character name. Cropped from the original screenshot and grown
+ * just enough to read, still one plate under 720×220.
  */
 export async function recognizeNameInRect(
   image: File | Blob | string,
   rect: RatioRect,
 ): Promise<NameOcrResult> {
-  const previewDataUrl = await cropRectDataUrl(image, rect, 2);
+  const previewDataUrl = await cropNameRectForOcr(image, rect);
   const result = await recognizeWithPaddle(
     [previewDataUrl],
     "leaderboard_name",

@@ -3,6 +3,7 @@ import type { AuctionItem } from "../src/lib/types";
 import {
   formatAuctionYuan,
   groupAuctionResultsByWinner,
+  winnerPayBreakdown,
 } from "../src/lib/auction/resultGroups";
 
 function item(
@@ -25,6 +26,8 @@ function item(
     closedAt: null,
     dividendMemberIds: [],
     dividendMemberNames: [],
+    balanceApplied: null,
+    alliance: null,
     bidMin: null,
     bidMax: null,
     voteEndsAt: null,
@@ -112,6 +115,54 @@ function main() {
   assert.equal(grouped.winners[2].total, 6);
   assert.equal(grouped.unsold.length, 1);
   assert.equal(grouped.unsold[0].name, "流拍装");
+
+  const plain = winnerPayBreakdown(grouped.winners[0]);
+  assert.equal(plain.usesBalance, false);
+  assert.equal(plain.owed, 43);
+  assert.equal(plain.transfer, 43);
+
+  const offset = winnerPayBreakdown({
+    ...grouped.winners[0],
+    total: 800,
+    items: [
+      item({
+        id: 21,
+        name: "英雄制作卷轴",
+        soldPrice: 400,
+        winnerMemberId: 10,
+        winnerName: "抖音糕手乔巴强运",
+        balanceApplied: 65,
+      }),
+      item({
+        id: 22,
+        name: "英雄制作卷轴",
+        soldPrice: 400,
+        winnerMemberId: 10,
+        winnerName: "抖音糕手乔巴强运",
+        balanceApplied: 0,
+      }),
+    ],
+  });
+  assert.equal(offset.usesBalance, true);
+  assert.equal(offset.owed, 800);
+  assert.equal(offset.balance, 65);
+  assert.equal(offset.transfer, 735);
+
+  const covered = winnerPayBreakdown({
+    ...grouped.winners[0],
+    total: 80,
+    items: [
+      item({
+        id: 23,
+        name: "祝福的生命之石",
+        soldPrice: 80,
+        winnerMemberId: 10,
+        winnerName: "抖音糕手乔巴强运",
+        balanceApplied: 80,
+      }),
+    ],
+  });
+  assert.equal(covered.transfer, 0);
 
   console.log("auction result grouping checks passed");
 }

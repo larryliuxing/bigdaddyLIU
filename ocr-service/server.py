@@ -205,6 +205,9 @@ def _box_top(box: Any) -> float:
         if isinstance(box, dict):
             return float(box.get("y", 0) or 0)
         if hasattr(box, "__len__") and len(box) >= 2:
+            # rec_boxes is xyxy: [x1, y1, x2, y2]. Polys are point lists.
+            if len(box) == 4 and not hasattr(box[0], "__len__"):
+                return float(box[1])
             ys = [float(pt[1]) for pt in box]
             return min(ys)
     except Exception:
@@ -271,26 +274,146 @@ def collect_from_ocr(result: Any) -> list[tuple[float, str, float]]:
     return rows
 
 
-def _predict_rows(img: Image.Image) -> list[tuple[float, str, float]]:
+def _predict_rows(
+    img: Image.Image,
+    det_limit: int = 0,
+) -> list[tuple[float, str, float]]:
     import numpy as np
 
     ocr = get_ocr()
     arr = np.array(img)
+    kwargs: dict[str, Any] = {}
+    if det_limit:
+        # Detection cost follows the long side. Name plates are already
+        # small; this stops a wide party row from being scanned at 960.
+        kwargs["text_det_limit_side_len"] = int(det_limit)
+        kwargs["text_det_limit_type"] = "max"
     if _ocr_api == "predict" and hasattr(ocr, "predict"):
-        rows = collect_from_predict(ocr.predict(arr))
+        rows = collect_from_predict(ocr.predict(arr, **kwargs))
     elif hasattr(ocr, "ocr"):
         try:
             rows = collect_from_ocr(ocr.ocr(arr, cls=True))
         except TypeError:
             rows = collect_from_ocr(ocr.ocr(arr))
     elif hasattr(ocr, "predict"):
-        rows = collect_from_predict(ocr.predict(arr))
+        rows = collect_from_predict(ocr.predict(arr, **kwargs))
     else:
         raise RuntimeError("unsupported PaddleOCR API")
     try:
         _limit_cpu_threads()
     except Exception:
         pass
+    return rows
+
+
+def _text_from_any(result: Any) -> tuple[str, float]:
+    rows: list[tuple[float, str, float]] = []
+    try:
+        rows = collect_from_predict(result)
+    except Exception:
+        rows = []
+    if not rows:
+        try:
+            rows = collect_from_ocr(result)
+        except Exception:
+            rows = []
+    if not rows:
+        return "", 0.0
+    _y, text, score = max(rows, key=lambda row: row[2])
+    return text, score
+
+
+def _line_recognizer() -> tuple[Any, str]:
+    """The already-loaded text recognizer. No second model, no detection.
+
+    A name list is one line per person. Running the document detector
+    on the whole column — or on a stack of lines — is what timed out,
+    killed this process, and reloaded PP-OCRv5 until the machine swapped.
+    """
+    ocr = get_ocr()
+    if _ocr_api == "ocr" and hasattr(ocr, "ocr"):
+        return ocr, "ocr2"
+    pipeline = None
+    for attr in ("paddlex_pipeline", "_paddlex_pipeline", "pipeline"):
+        pipeline = getattr(ocr, attr, None)
+        if pipeline is not None:
+            break
+    if pipeline is not None:
+        for name in ("text_rec_model", "_text_rec_model"):
+            model = getattr(pipeline, name, None)
+            if model is not None and hasattr(model, "predict"):
+                return model, "rec"
+    return ocr, "full"
+
+
+def _rec_text_score(rec: Any) -> tuple[str, float]:
+    if isinstance(rec, dict):
+        text = rec.get("rec_text", "")
+        score = rec.get("rec_score", 0.0)
+    else:
+        text, score = _text_from_any(rec)
+    if isinstance(text, (list, tuple)):
+        text = text[0] if text else ""
+    try:
+        score_f = float(score or 0.0)
+    except (TypeError, ValueError):
+        score_f = 0.0
+    return str(text or "").strip(), score_f
+
+
+def _recognize_line_batch(model: Any, mode: str, arrays: list[Any]) -> list[tuple[float, str, float]]:
+    """One recognizer call for every name line. No document detection."""
+    if not arrays:
+        return []
+    if mode == "ocr2":
+        rows: list[tuple[float, str, float]] = []
+        for index, arr in enumerate(arrays):
+            try:
+                result = model.ocr(arr, det=False, rec=True, cls=False)
+            except TypeError:
+                result = model.ocr(arr, det=False, rec=True)
+            text, score = _text_from_any(result)
+            if text:
+                rows.append((float(index), text, score))
+        return rows
+    if mode == "rec":
+        # The OCR pipeline calls the recognizer with the cropped lines
+        # together: text_rec_model([line, line, ...]) -> rec_text/rec_score.
+        # predict(one_array) is not that API and comes back empty.
+        recognized = list(model(arrays))
+        rows = []
+        for index, rec in enumerate(recognized):
+            text, score = _rec_text_score(rec)
+            if text:
+                rows.append((float(index), text, score))
+        return rows
+    import numpy as np
+
+    rows = []
+    for index, arr in enumerate(arrays):
+        img = Image.fromarray(np.asarray(arr))
+        got = _predict_rows(img, det_limit=320)
+        if not got:
+            continue
+        _y, text, score = max(got, key=lambda row: row[2])
+        if text:
+            rows.append((float(index), text, score))
+    return rows
+
+
+def _recognize_line_pngs(pngs: list[bytes], budget_sec: float) -> list[tuple[float, str, float]]:
+    import numpy as np
+
+    model, mode = _line_recognizer()
+    print(f"[guild-ocr] name lines via {mode} x{len(pngs)}", flush=True)
+    arrays = [
+        np.array(Image.open(io.BytesIO(png)).convert("RGB"))
+        for png in pngs
+    ]
+    started = time.time()
+    rows = _recognize_line_batch(model, mode, arrays)
+    if time.time() - started > budget_sec:
+        print("[guild-ocr] name lines ran past the budget", flush=True)
     return rows
 
 
@@ -304,10 +427,17 @@ def _worker_main(job_q: Any, res_q: Any) -> None:
         job = job_q.get()
         if job is None:
             return
-        job_id, png = job
+        if isinstance(job, tuple) and job and job[0] == "lines":
+            _kind, job_id, pngs, budget = job
+            try:
+                res_q.put((job_id, _recognize_line_pngs(list(pngs), float(budget)), ""))
+            except Exception as exc:
+                res_q.put((job_id, [], str(exc)))
+            continue
+        job_id, png, det_limit = job
         try:
             img = Image.open(io.BytesIO(png)).convert("RGB")
-            res_q.put((job_id, _predict_rows(img), ""))
+            res_q.put((job_id, _predict_rows(img, int(det_limit or 0)), ""))
         except Exception as exc:
             res_q.put((job_id, [], str(exc)))
 
@@ -358,6 +488,10 @@ def _schedule_reload() -> None:
     def _run() -> None:
         global _reload_running
         try:
+            # The killed worker's pages are still mapped for a moment.
+            # Loading PP-OCRv5 on top of that is what swaps the box
+            # until only a reboot recovers it.
+            time.sleep(1.5)
             _load_models(force=True)
         finally:
             with _reload_lock:
@@ -376,6 +510,7 @@ def run_one(
     img: Image.Image,
     timeout_sec: float = PADDLE_TIMEOUT_SEC,
     allow_reload: bool = True,
+    det_limit: int = 0,
 ) -> tuple[list[tuple[float, str, float]], bool]:
     """Run one paddle pass. On timeout or crash, kill the worker.
 
@@ -399,7 +534,7 @@ def run_one(
             job_id = _job_seq
             outcome = ([], True)
             try:
-                job_q.put((job_id, _image_png(img)))
+                job_q.put((job_id, _image_png(img), int(det_limit or 0)))
             except Exception as exc:
                 print(f"[guild-ocr] paddle submit failed: {exc}", flush=True)
                 _stop_worker()
@@ -437,6 +572,56 @@ def run_one(
     if need_reload:
         _schedule_reload()
     return outcome
+
+
+def run_lines(
+    images: list[Image.Image],
+    timeout_sec: float = 10.0,
+    budget_sec: float = 7.0,
+) -> tuple[list[tuple[float, str, float]], bool]:
+    """Recognize already-cut name lines. One job, no document detection.
+
+    The worker stops itself when the budget is gone and returns the
+    names it has. This call does not kill or reload the model: that
+    reload is what froze the site.
+    """
+    global _job_seq
+    pngs = [_image_png(img) for img in images]
+    if not pngs:
+        return [], False
+    with _worker_guard:
+        proc = _worker
+        job_q = _job_q
+        res_q = _res_q
+        if proc is None or not proc.is_alive() or job_q is None or res_q is None:
+            print("[guild-ocr] line rec skipped; worker not ready", flush=True)
+            return [], False
+        _job_seq += 1
+        job_id = _job_seq
+        try:
+            job_q.put(("lines", job_id, pngs, float(budget_sec)))
+        except Exception as exc:
+            print(f"[guild-ocr] line rec submit failed: {exc}", flush=True)
+            return [], False
+        deadline = time.time() + timeout_sec
+        while time.time() < deadline:
+            if not proc.is_alive():
+                print("[guild-ocr] paddle worker died during line rec", flush=True)
+                return [], False
+            try:
+                got_id, rows, err = res_q.get(timeout=0.2)
+            except Empty:
+                continue
+            if got_id != job_id:
+                continue
+            if err:
+                print(f"[guild-ocr] line rec failed: {err}", flush=True)
+                return [], False
+            return rows, False
+    # The worker is still inside a line. Leave it running. Killing it
+    # and reloading PP-OCRv5 is how a long list swapped the machine.
+    print("[guild-ocr] line rec still running; not killing the worker", flush=True)
+    return [], True
 
 
 def _looks_like_name(text: str) -> bool:
@@ -643,6 +828,332 @@ def recognize_plain_images(
     }
 
 
+def _resize_name_height(img: Image.Image, target_h: int) -> Image.Image:
+    """Put a boxed name near the height Paddle reads reliably."""
+    target_h = max(32, min(128, int(target_h)))
+    scale = target_h / max(1, img.height)
+    scale = max(0.25, min(4.0, scale))
+    if abs(scale - 1.0) < 0.08:
+        return img
+    width = max(1, int(round(img.width * scale)))
+    height = max(1, int(round(img.height * scale)))
+    return img.resize((width, height), Image.Resampling.LANCZOS)
+
+
+# A boxed name column is cut into rows about this tall, then one Paddle
+# pass reads the stack. The old path sent the whole column (often 640px
+# on the long side). That pass ran past the timeout, the worker was
+# killed, and reloading PP-OCRv5 on top of it swapped the machine.
+# 56px keeps a dim name readable. Six of those plus the gaps stay
+# under the detector limit, so a long list is several short passes
+# instead of one smear of the whole column.
+PARTICIPANT_ROW_H = 56
+PARTICIPANT_ROW_MAX_W = 480
+PARTICIPANT_DET_LIMIT = 480
+PARTICIPANT_CALL_TIMEOUT = 6.5
+PARTICIPANT_DEADLINE = 14.0
+PARTICIPANT_PLATE_ROWS = 6
+PARTICIPANT_PLATE_ROWS_WIDE = 3
+# A name line for the recognizer only. Detection is not run on these.
+PARTICIPANT_LINE_H = 48
+PARTICIPANT_LINE_MAX_W = 480
+PARTICIPANT_LINE_MAX = 100
+# One recognizer batch for the whole column. Measured at about 5s for
+# 45 names. Stay under the 18s HTTP limit, and never kill the worker:
+# reloading the model is what froze the site.
+PARTICIPANT_LINE_BUDGET = 12.0
+PARTICIPANT_LINE_WAIT = 16.0
+
+
+def _crushed_name_column(img: Image.Image) -> bool:
+    """A whole name column shrunk to one line height.
+
+    The old page did this first and stopped when the stub returned any
+    text. A 42×96 stub of six names comes back empty or as ASNT8 / 针果面,
+    and enlarging that stub does not bring the glyphs back. A real
+    single name is wider than it is tall.
+    """
+    from ornate_names import split_rows
+
+    width, height = img.size
+    if height < 64 or height > 160 or width > 80 or width >= height:
+        return False
+    return len(split_rows(img)) < 2
+
+
+def _fit_participant_row(band: Image.Image) -> Image.Image | None:
+    row = crop_name_ink(band)
+    if row.width < 8 or row.height < 8:
+        return None
+    row = _resize_name_height(row, PARTICIPANT_ROW_H)
+    if row.width > PARTICIPANT_ROW_MAX_W:
+        scale = PARTICIPANT_ROW_MAX_W / row.width
+        row = row.resize(
+            (PARTICIPANT_ROW_MAX_W, max(20, int(round(row.height * scale)))),
+            Image.Resampling.BILINEAR,
+        )
+    return row
+
+
+def _slice_unread_column(img: Image.Image) -> list[Image.Image]:
+    """Cut a column the row splitter could not separate.
+
+    One plate of the whole list is what used to hit the detector limit
+    and come back empty. Short strips still fit in one pass each.
+    """
+    _width, height = img.size
+    window = 420
+    plates: list[Image.Image] = []
+    y = 0
+    while y < height and len(plates) < 8:
+        bottom = min(height, y + window)
+        piece = img.crop((0, y, img.width, bottom))
+        plates.append(downscale_for_paddle(piece, PARTICIPANT_DET_LIMIT))
+        if bottom >= height:
+            break
+        y = bottom
+    return plates
+
+
+def _collect_name_bands(img: Image.Image, split_rows) -> list[Image.Image]:
+    """Split at native size. A long list is then read a window at a time.
+
+    Shrinking the long side first collapses the gaps, the splitter
+    returns one band, and the fallback used to send that whole column
+    as a single 480px plate.
+    """
+    bands = split_rows(img)
+    if len(bands) >= 2:
+        return bands
+    width, height = img.size
+    if height < max(int(width * 1.15), 420):
+        return bands
+    window = 900
+    collected: list[Image.Image] = []
+    y = 0
+    while y < height and len(collected) < 80:
+        bottom = min(height, y + window)
+        piece = img.crop((0, y, width, bottom))
+        got = split_rows(piece)
+        collected.extend(got if got else [piece])
+        if bottom >= height:
+            break
+        y = bottom
+    return collected
+
+
+def _line_for_rec(band: Image.Image) -> Image.Image | None:
+    """One name, recognizer height, dark text on white. No detector involved."""
+    import numpy as np
+
+    row = crop_name_ink(band)
+    if row.width < 8 or row.height < 8:
+        return None
+    row = _resize_name_height(row, PARTICIPANT_LINE_H)
+    if row.width > PARTICIPANT_LINE_MAX_W:
+        scale = PARTICIPANT_LINE_MAX_W / row.width
+        row = row.resize(
+            (PARTICIPANT_LINE_MAX_W, max(24, int(round(row.height * scale)))),
+            Image.Resampling.BILINEAR,
+        )
+    gray = row.convert("L")
+    if float(np.mean(np.array(gray))) < 140:
+        gray = ImageOps.invert(gray)
+        gray = ImageEnhance.Contrast(gray).enhance(1.5)
+    return gray.convert("RGB")
+
+
+def participant_line_images(img: Image.Image) -> list[Image.Image]:
+    """Cut a name column into lines. Short lists and long lists use this."""
+    from ornate_names import split_rows
+
+    if _crushed_name_column(img):
+        return []
+    bands = _collect_name_bands(img, split_rows)
+    if not bands:
+        bands = [img]
+    lines: list[Image.Image] = []
+    for band in bands[:PARTICIPANT_LINE_MAX]:
+        line = _line_for_rec(band)
+        if line is not None:
+            lines.append(line)
+    return lines
+
+
+def prepare_participant_plates(img: Image.Image) -> list[Image.Image]:
+    """One small plate per handful of name rows. No plate means do not call Paddle."""
+    from ornate_names import split_rows
+
+    if _crushed_name_column(img):
+        return []
+    bands = _collect_name_bands(img, split_rows)
+    if len(bands) < 2:
+        fitted = crop_name_ink(img)
+        height = fitted.height
+        # A column whose rows did not separate. Cut it into short
+        # strips — never squash the whole column down to one line
+        # or one 480px plate.
+        if height > max(fitted.width * 1.15, 180):
+            return _slice_unread_column(fitted)
+        if height < 36:
+            fitted = _resize_name_height(fitted, 64)
+        elif height > 96:
+            fitted = _resize_name_height(fitted, 72)
+        return [fitted]
+
+    rows: list[Image.Image] = []
+    for band in bands:
+        fitted = _fit_participant_row(band)
+        if fitted is not None:
+            rows.append(fitted)
+    if len(rows) < 2:
+        if img.height > max(img.width * 1.15, 180):
+            return _slice_unread_column(crop_name_ink(img))
+        return [downscale_for_paddle(img, PARTICIPANT_DET_LIMIT)]
+    # A name column is narrow. A party grid row is wide and holds
+    # several names, so those plates stay shorter. Either way one
+    # pass stays under the detector limit.
+    wide = max(row.width for row in rows) >= PARTICIPANT_ROW_MAX_W
+    chunk = PARTICIPANT_PLATE_ROWS_WIDE if wide else PARTICIPANT_PLATE_ROWS
+    plates: list[Image.Image] = []
+    for start in range(0, len(rows), chunk):
+        plates.append(_stack_bands(rows[start : start + chunk]))
+    return plates
+
+
+def recognize_participant_box(images: list[str]) -> dict[str, Any]:
+    """Boxed participant names are ordinary UI text, not ornate glyphs.
+
+    The column is cut into lines here, then only the recognizer runs.
+    A short list and a long list are the same one call. Detection on
+    the whole column is what used to time out and freeze the site.
+    """
+    rows: list[tuple[float, str, float]] = []
+    timed_out = False
+    order = 0.0
+    for raw in images[:2]:
+        img = decode_image(raw)
+        lines = participant_line_images(img)
+        if not lines:
+            continue
+        print(
+            f"[guild-ocr] participant {img.size[0]}x{img.size[1]} "
+            f"-> {len(lines)} line(s)",
+            flush=True,
+        )
+        extra, timed_out = run_lines(
+            lines,
+            timeout_sec=PARTICIPANT_LINE_WAIT,
+            budget_sec=PARTICIPANT_LINE_BUDGET,
+        )
+        for y, text, score in extra:
+            rows.append((order + y, text, score))
+        order += 100000.0
+        if rows or timed_out:
+            break
+    if timed_out and not rows:
+        return {
+            "ok": False,
+            "error": "识别超时，请再试一次",
+            "text": "",
+            "lines": [],
+            "engine": "paddleocr",
+        }
+    lines = merge_rows(rows)
+    return {
+        "ok": True,
+        "text": "\n".join(lines),
+        "lines": lines,
+        "engine": "paddleocr",
+    }
+
+
+def _cap_ocr_box(img: Image.Image, max_w: int, max_h: int) -> Image.Image:
+    """Shrink a user-drawn box. Phone and desktop screenshots both arrive huge."""
+    scale = min(1.0, max_w / max(1, img.width), max_h / max(1, img.height))
+    if scale >= 0.999:
+        return img
+    return img.resize(
+        (max(1, int(img.width * scale)), max(1, int(img.height * scale))),
+        Image.Resampling.BILINEAR,
+    )
+
+
+def _enlarge_short_name(img: Image.Image) -> Image.Image:
+    """A world nameplate is often ~20px tall after the box is drawn.
+
+    Grow it once so the glyphs are readable. Still capped, still one pass.
+    """
+    img = _cap_ocr_box(img, 720, 220)
+    if img.height >= 36 or img.height < 8:
+        return img
+    scale = min(3.0, 72 / img.height, 720 / max(1, img.width))
+    if scale <= 1.05:
+        return img
+    return img.resize(
+        (max(1, int(round(img.width * scale))), max(1, int(round(img.height * scale)))),
+        Image.Resampling.LANCZOS,
+    )
+
+
+def recognize_leaderboard_box(images: list[str], *, power: bool) -> dict[str, Any]:
+    """One small crop for a combat-power number or a character name.
+
+    These used to fall through to the full roster scan. A loose box on a
+    phone photo is millions of pixels; that pass ran until the worker was
+    killed and the model reload froze the site. Digits skip the ornate
+    matcher. A name may match the ornate font on the already-small crop,
+    then one short Paddle pass.
+    """
+    rows: list[tuple[float, str, float]] = []
+    timed_out = False
+    for raw in images[:1]:
+        img = decode_image(raw)
+        if power:
+            img = _cap_ocr_box(img, 480, 140)
+        else:
+            img = _enlarge_short_name(img)
+            from ornate_names import MIN_SCORE, best_ornate_match, load_templates
+
+            name, score = best_ornate_match(img, load_templates())
+            if name and score >= MIN_SCORE:
+                return {
+                    "ok": True,
+                    "text": name,
+                    "lines": [name],
+                    "engine": "ornate",
+                }
+        print(
+            f"[guild-ocr] leaderboard {'power' if power else 'name'} "
+            f"{img.size[0]}x{img.size[1]}",
+            flush=True,
+        )
+        plate = leftover_paddle_attempts(img)[0]
+        extra, timed_out = run_one(
+            plate,
+            timeout_sec=5.0 if power else 6.0,
+            det_limit=480,
+        )
+        rows.extend(extra)
+        if timed_out:
+            break
+    if timed_out and not rows:
+        return {
+            "ok": False,
+            "error": "识别超时，请把框再缩小一点后重试",
+            "text": "",
+            "lines": [],
+            "engine": "paddleocr",
+        }
+    lines = merge_rows(rows)
+    return {
+        "ok": True,
+        "text": "\n".join(lines),
+        "lines": lines,
+        "engine": "paddleocr",
+    }
+
+
 def recognize_item_name_images(images: list[str]) -> dict[str, Any]:
     """Auction tooltip titles are already cropped. Skip ornate roster matching."""
     rows: list[tuple[float, str, float]] = []
@@ -732,7 +1243,9 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(400, {"ok": False, "error": "missing image"})
                 return
             task = str(body.get("task") or "general")
-            if task == "auction_item_name":
+            if task == "participant_names":
+                result = recognize_participant_box(images)
+            elif task == "auction_item_name":
                 result = recognize_item_name_images(images)
             elif task == "boss_name":
                 result = recognize_plain_images(
@@ -742,6 +1255,10 @@ class Handler(BaseHTTPRequestHandler):
                 result = recognize_plain_images(
                     images, max_edge=480, timeout_sec=8.0
                 )
+            elif task == "leaderboard_power":
+                result = recognize_leaderboard_box(images, power=True)
+            elif task == "leaderboard_name":
+                result = recognize_leaderboard_box(images, power=False)
             else:
                 result = recognize_images(images)
             result["ms"] = int((time.time() - started) * 1000)

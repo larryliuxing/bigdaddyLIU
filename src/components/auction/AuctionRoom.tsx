@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import type {
   AuctionItem,
@@ -13,8 +13,9 @@ import {
   formatBeijingDateTime,
   auctionItemStatusLabel,
 } from "@/lib/auction/client";
-import { GavelIcon } from "@/components/Icons";
+import { GavelIcon, StarIcon } from "@/components/Icons";
 import { DividendReportView } from "./DividendReportView";
+import { AllianceTag } from "./AllianceTag";
 import { AuctionResultsByWinner } from "./AuctionResultsByWinner";
 import {
   AuctionItemLightbox,
@@ -23,6 +24,7 @@ import {
 } from "./AuctionItemImage";
 import { ItemPriceStatsLine } from "./ItemPriceStatsLine";
 import { ITEM_LAST_MINUTE_MS } from "@/lib/auction/itemClock";
+import { anonymousBidderLabel } from "@/lib/auction/bidderPrivacy";
 import { isPinkAuction } from "@/lib/auction/pink";
 import {
   buildNowPlayingDanmaku,
@@ -31,6 +33,12 @@ import {
   unlockBidFanfare,
 } from "@/lib/auction/bidFanfare";
 import { mergeAuctionRoom } from "@/lib/auction/mergeRoom";
+import {
+  filterAuctionHallItems,
+  readAuctionStars,
+  writeAuctionStars,
+  type AuctionHallFilter,
+} from "@/lib/auction/hallFilter";
 import { getSoundVolume } from "@/lib/sound/volume";
 
 function itemStatusLabel(status: AuctionItem["status"]) {
@@ -58,6 +66,8 @@ export function AuctionRoom({
   const [biddingId, setBiddingId] = useState<number | null>(null);
   const [pinkBusy, setPinkBusy] = useState<number | null>(null);
   const [viewer, setViewer] = useState<AuctionItemViewerPayload | null>(null);
+  const [hallFilter, setHallFilter] = useState<AuctionHallFilter>("all");
+  const [starredIds, setStarredIds] = useState<number[]>([]);
   const [danmaku, setDanmaku] = useState<
     Array<{ id: string; text: string; top: number; variant: "bid" | "track" }>
   >([]);
@@ -220,6 +230,27 @@ export function AuctionRoom({
   const activeItems = room?.activeItems ?? [];
   const previewItems = waiting ? (room?.items ?? []) : [];
   const boardItems = live ? activeItems : previewItems;
+  const visibleItems = useMemo(
+    () => filterAuctionHallItems(boardItems, hallFilter, starredIds),
+    [boardItems, hallFilter, starredIds],
+  );
+  const starredSet = useMemo(() => new Set(starredIds), [starredIds]);
+
+  useEffect(() => {
+    if (!member || !session?.id) return;
+    setStarredIds(readAuctionStars(session.id, member.id));
+  }, [member, session?.id]);
+
+  function toggleStar(itemId: number) {
+    if (!member || !session) return;
+    setStarredIds((prev) => {
+      const next = prev.includes(itemId)
+        ? prev.filter((id) => id !== itemId)
+        : [itemId, ...prev];
+      writeAuctionStars(session.id, member.id, next);
+      return next;
+    });
+  }
 
   function draftValue(item: AuctionItem) {
     const min = isPinkAuction(item.quality)
@@ -272,7 +303,7 @@ export function AuctionRoom({
                   ? Math.max(item.currentPrice, amount)
                   : amount,
                 leadingBidderId: member.id,
-                leadingBidderName: member.name,
+                leadingBidderName: anonymousBidderLabel(true),
                 standingBids: pink
                   ? [
                       ...(item.standingBids ?? []).filter(
@@ -280,7 +311,7 @@ export function AuctionRoom({
                       ),
                       {
                         memberId: member.id,
-                        memberName: member.name,
+                        memberName: anonymousBidderLabel(true),
                         amount,
                       },
                     ].sort((a, b) => b.amount - a.amount || a.memberId - b.memberId)
@@ -333,9 +364,7 @@ export function AuctionRoom({
       setRoom((prev) => mergeAuctionRoom(prev, data.room));
       setRemaining(data.room.remainingSeconds);
       setToast(
-        data.bid?.memberName
-          ? `${data.bid.memberName} 出价 ¥${data.bid.amount}`
-          : "出价成功",
+        data.bid?.amount != null ? `你出价 ¥${data.bid.amount}` : "出价成功",
       );
       // Tiny beep only for normal bids; high tiers use fanfare via event sync
       if (!(data.bid?.amount > 300)) playBidSound();
@@ -488,6 +517,56 @@ export function AuctionRoom({
         )}
 
         <section className="relative z-10 space-y-3">
+          {(live || waiting) && boardItems.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2">
+              {(
+                [
+                  ["all", "全部"],
+                  ["purple", "紫"],
+                  ["pink", "粉"],
+                  ["gold", "金"],
+                  ...(member ? ([["star", "收藏"]] as const) : []),
+                ] as const
+              ).map(([id, label]) => {
+                const on = hallFilter === id;
+                const tone =
+                  id === "purple"
+                    ? "border-[#c084fc] text-[#c084fc]"
+                    : id === "pink"
+                      ? "border-[#f9a8d4] text-[#f9a8d4]"
+                      : id === "gold" || id === "star"
+                        ? "border-[var(--accent-gold)] text-[var(--accent-gold)]"
+                        : "border-white/80 text-white";
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    aria-pressed={on}
+                    className={`rounded-full border px-3 py-1 text-sm ${
+                      on
+                        ? `${tone} bg-white/10`
+                        : "border-[var(--border-soft)] text-[var(--text-muted)]"
+                    }`}
+                    onClick={() => setHallFilter(id)}
+                  >
+                    {id === "star" ? (
+                      <span className="inline-flex items-center gap-1">
+                        <StarIcon filled className="h-3.5 w-3.5" />
+                        {label}
+                      </span>
+                    ) : (
+                      label
+                    )}
+                  </button>
+                );
+              })}
+              {member && (
+                <span className="text-xs text-[var(--text-muted)]">
+                  点每件右上角的星收藏，本场排到最上面
+                </span>
+              )}
+            </div>
+          )}
           {waiting && (
             <div className="rounded-2xl border border-[var(--border-soft)] bg-[rgba(18,22,34,0.95)] px-4 py-4">
               <p className="text-lg font-medium">下一场尚未开拍</p>
@@ -511,15 +590,32 @@ export function AuctionRoom({
             </div>
           )}
 
-          {boardItems.map((item) => {
+          {boardItems.length > 0 && visibleItems.length === 0 && (
+            <div className="rounded-2xl border border-[var(--border-soft)] bg-[rgba(18,22,34,0.95)] py-8 text-center text-sm text-[var(--text-muted)]">
+              {hallFilter === "star"
+                ? "还没有收藏。点拍品旁边的星，会排到最上面"
+                : hallFilter === "purple"
+                  ? "没有紫色拍品"
+                  : hallFilter === "pink"
+                    ? "没有粉色拍品"
+                    : "没有金色拍品"}
+            </div>
+          )}
+
+          {visibleItems.map((item) => {
               const q = qualityMeta(item.quality);
               const min = room?.minNextBids?.[item.id] ?? item.startPrice;
               const isMine =
                 member != null && item.leadingBidderId === member.id;
+              const starred = starredSet.has(item.id);
               return (
                 <article
                   key={item.id}
-                  className="rounded-2xl border border-[var(--border-soft)] bg-[rgba(18,22,34,0.95)] p-4"
+                  className={`rounded-2xl border bg-[rgba(18,22,34,0.95)] p-4 ${
+                    starred
+                      ? "border-[var(--accent-gold)]"
+                      : "border-[var(--border-soft)]"
+                  }`}
                 >
                   <div className="flex flex-col gap-4 sm:flex-row">
                     <AuctionItemThumb
@@ -534,21 +630,22 @@ export function AuctionRoom({
                           ...payload,
                           detail: `当前 ¥${item.currentPrice}${
                             item.leadingBidderName
-                              ? ` · ${item.leadingBidderName}`
+                              ? ` · ${anonymousBidderLabel(isMine)}`
                               : ""
                           }`,
                         })
                       }
                     />
                     <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-start justify-between gap-2">
-                        <div>
-                          <h3 className="text-lg font-bold">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0 flex-1">
+                          <h3 className="flex items-center gap-2 text-lg font-bold">
                             <span
-                              className="mr-2 inline-block h-2.5 w-2.5 rounded-full"
+                              className="inline-block h-2.5 w-2.5 shrink-0 rounded-full"
                               style={{ background: q.color }}
                             />
-                            {item.name}
+                            <span className="min-w-0 truncate">{item.name}</span>
+                            <AllianceTag alliance={item.alliance} />
                           </h3>
                           <p className="mt-1 text-xs text-[var(--text-muted)]">
                             {isPinkAuction(item.quality)
@@ -566,7 +663,24 @@ export function AuctionRoom({
                               : "未设置"}
                           </p>
                         </div>
-                        <div className="flex flex-col items-end gap-1">
+                        <div className="flex shrink-0 flex-col items-end gap-1">
+                          {member && (
+                            <button
+                              type="button"
+                              aria-pressed={starred}
+                              aria-label={starred ? "取消收藏" : "收藏"}
+                              title={starred ? "取消收藏" : "收藏并置顶"}
+                              className={`flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-semibold ${
+                                starred
+                                  ? "border-[var(--accent-gold)] bg-[rgba(232,168,74,0.18)] text-[var(--accent-gold)]"
+                                  : "border-[var(--accent-gold)] text-[var(--accent-gold)]"
+                              }`}
+                              onClick={() => toggleStar(item.id)}
+                            >
+                              <StarIcon filled={starred} className="h-5 w-5" />
+                              {starred ? "已收藏" : "收藏"}
+                            </button>
+                          )}
                           <span className="rounded-full bg-emerald-500/15 px-2.5 py-1 text-xs text-emerald-300">
                             {itemStatusLabel(item.status)}
                           </span>
@@ -598,8 +712,7 @@ export function AuctionRoom({
                                     : "font-medium text-[var(--text-primary)]"
                                 }
                               >
-                                {item.leadingBidderName}
-                                {isMine ? "（我）" : ""}
+                                {anonymousBidderLabel(isMine)}
                               </span>
                             </>
                           ) : (
@@ -619,8 +732,7 @@ export function AuctionRoom({
                                       : ""
                                   }
                                 >
-                                  {bid.memberName}
-                                  {member?.id === bid.memberId ? "（我）" : ""}
+                                  {anonymousBidderLabel(member?.id === bid.memberId)}
                                 </span>
                                 {" · "}¥{bid.amount}
                               </li>
@@ -711,7 +823,8 @@ export function AuctionRoom({
                                       votePink(item.id, bid.memberId)
                                     }
                                   >
-                                    {bid.memberName} ¥{bid.amount}
+                                    {anonymousBidderLabel(member?.id === bid.memberId)}{" "}
+                                    ¥{bid.amount}
                                     {mine ? " · 已选" : ""}
                                   </button>
                                 );
@@ -735,7 +848,8 @@ export function AuctionRoom({
                           <ul className="text-sm text-[var(--text-muted)]">
                             {(item.rolls ?? []).map((row) => (
                               <li key={row.memberId}>
-                                {row.memberName}：{row.points} 点
+                                {anonymousBidderLabel(member?.id === row.memberId)}
+                                ：{row.points} 点
                               </li>
                             ))}
                           </ul>

@@ -122,6 +122,41 @@ export function ChevronRightIcon() {
   );
 }
 
+export function BalanceIcon() {
+  return (
+    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden>
+      <circle cx="12" cy="12" r="8" fill="#e8c15a" />
+      <circle cx="12" cy="12" r="5" stroke="#b8862a" strokeWidth="1.4" />
+      <path
+        d="M12 8.5v7M10.2 10.2c.4-.7 1.1-1 1.8-1 1.1 0 1.8.6 1.8 1.4 0 .9-.8 1.3-1.8 1.5-1 .2-1.8.6-1.8 1.5 0 .8.7 1.4 1.8 1.4.7 0 1.4-.3 1.8-1"
+        stroke="#7a5a16"
+        strokeWidth="1.3"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
+export function StarIcon({
+  filled = false,
+  className = "h-6 w-6",
+}: {
+  filled?: boolean;
+  className?: string;
+}) {
+  return (
+    <svg viewBox="0 0 24 24" className={className} aria-hidden>
+      <path
+        d="M12 3.1 14.8 9l6.2.6-4.7 4.1 1.5 6.1L12 16.7 6.2 19.8 7.7 13.7 3 9.6 9.2 9 12 3.1Z"
+        fill={filled ? "currentColor" : "none"}
+        stroke="currentColor"
+        strokeWidth="1.6"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
 export function FundIcon() {
   return (
     <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden>

@@ -109,12 +109,7 @@ def _ink_mask(gray: np.ndarray, invert: bool) -> np.ndarray:
     return gray >= thresh
 
 
-def split_rows(img: Image.Image) -> list[Image.Image]:
-    gray = np.array(img.convert("L"))
-    height, width = gray.shape
-    ink = _ink_mask(gray, invert=False)
-    if ink.mean() < 0.04:
-        ink = _ink_mask(gray, invert=True)
+def _row_spans(ink: np.ndarray, width: int, height: int) -> list[tuple[int, int]]:
     row_hits = ink.sum(axis=1) > max(3, width * 0.015)
     bands: list[tuple[int, int]] = []
     start = None
@@ -127,8 +122,26 @@ def split_rows(img: Image.Image) -> list[Image.Image]:
             start = None
     if start is not None and height - start >= 8:
         bands.append((start, height))
+    return bands
+
+
+def split_rows(img: Image.Image) -> list[Image.Image]:
+    gray = np.array(img.convert("L"))
+    height, width = gray.shape
+    direct = _ink_mask(gray, invert=False)
+    spans = _row_spans(direct, width, height)
+    # A long dark list is mostly background, so the light names used to
+    # fall under a 4% cutoff. Inverting that mask paints the background
+    # as ink and glues every name into one band. A column already flipped
+    # to dark-on-white does the same glue the other way. Keep whichever
+    # polarity actually separates rows.
+    if len(spans) < 2 or float(direct.mean()) > 0.55:
+        inverted = _ink_mask(gray, invert=True)
+        inv_spans = _row_spans(inverted, width, height)
+        if len(inv_spans) > len(spans) and float(inverted.mean()) < 0.55:
+            spans = inv_spans
     rows = []
-    for a, b in bands:
+    for a, b in spans:
         pad = 3
         rows.append(img.crop((0, max(0, a - pad), width, min(height, b + pad))))
     return rows

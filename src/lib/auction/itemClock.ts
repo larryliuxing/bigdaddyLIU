@@ -5,6 +5,9 @@
  * in the last minute of a lot, only that lot gets +60 seconds from now.
  * Other lots keep their own close time. The session stays live until the
  * last open lot (or pink vote/roll) finishes.
+ *
+ * The 12-hour cap is only the planned length set before the auction starts.
+ * A last-minute bid may push this lot, and the session clock, past that.
  */
 
 export const ITEM_LAST_MINUTE_MS = 60_000;

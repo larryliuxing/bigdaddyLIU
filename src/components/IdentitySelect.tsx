@@ -6,6 +6,15 @@ import { AdminLoginModal } from "./AdminLoginModal";
 import { LockIcon, SettingsIcon, UserAvatarIcon } from "./Icons";
 import { PasswordModal } from "./PasswordModal";
 
+export function filterMembersByQuery<T extends { name: string }>(
+  members: T[],
+  query: string,
+): T[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return members;
+  return members.filter((member) => member.name.toLowerCase().includes(q));
+}
+
 function hardNavigate(path: string) {
   // Full navigation so the newly set session cookie is always sent
   window.location.assign(path);
@@ -15,9 +24,14 @@ export function IdentitySelect({ members }: { members: Member[] }) {
   const [list, setList] = useState(members);
   const [selected, setSelected] = useState<Member | null>(null);
   const [showAdmin, setShowAdmin] = useState(false);
+  const [query, setQuery] = useState("");
   const ordered = useMemo(
     () => [...list].sort((a, b) => a.id - b.id),
     [list],
+  );
+  const visible = useMemo(
+    () => filterMembersByQuery(ordered, query),
+    [ordered, query],
   );
 
   return (
@@ -58,22 +72,34 @@ export function IdentitySelect({ members }: { members: Member[] }) {
               成员
             </h2>
             <span className="text-xs text-[var(--text-muted)]">
-              {ordered.length} 人
+              {query.trim() ? `${visible.length} / ${ordered.length} 人` : `${ordered.length} 人`}
             </span>
           </div>
-          <div className="flex flex-wrap gap-2.5">
-            {ordered.map((member) => (
-              <button
-                key={member.id}
-                type="button"
-                className="member-chip"
-                onClick={() => setSelected(member)}
-              >
-                <LockIcon />
-                <span className="text-sm font-medium">{member.name}</span>
-              </button>
-            ))}
-          </div>
+          <input
+            className="field mb-3 !py-2 text-sm"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="搜索名字"
+            aria-label="搜索名字"
+            autoComplete="off"
+          />
+          {visible.length === 0 ? (
+            <p className="text-sm text-[var(--text-muted)]">没有叫这个名字的成员</p>
+          ) : (
+            <div className="flex max-h-[24rem] flex-wrap content-start gap-2.5 overflow-y-auto">
+              {visible.map((member) => (
+                <button
+                  key={member.id}
+                  type="button"
+                  className="member-chip"
+                  onClick={() => setSelected(member)}
+                >
+                  <LockIcon />
+                  <span className="text-sm font-medium">{member.name}</span>
+                </button>
+              ))}
+            </div>
+          )}
         </section>
 
         {selected && (
