@@ -76,6 +76,216 @@ select {
   padding: 24px 20px 40px;
 }
 
+/* Auction lots use the boss metal frame. The light behind them drifts
+   upward instead of spinning around the border. */
+.auction-lot {
+  --lot-fx: #c9d4e8;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 18px;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.08), transparent 28%),
+    linear-gradient(180deg, #1a222c 0%, #0d131a 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    0 8px 14px rgba(0, 0, 0, 0.32);
+  padding: 16px;
+}
+
+.auction-lot::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  padding: 1px;
+  border-radius: inherit;
+  pointer-events: none;
+  background: linear-gradient(
+    155deg,
+    color-mix(in srgb, var(--lot-fx) 70%, white) 0%,
+    transparent 36%,
+    color-mix(in srgb, var(--lot-fx) 28%, transparent) 68%,
+    color-mix(in srgb, var(--lot-fx) 55%, white) 100%
+  );
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  mask-composite: exclude;
+}
+
+.auction-lot-body {
+  position: relative;
+  z-index: 1;
+}
+
+.auction-lot-fx {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.auction-lot-fx > span:not(.auction-lot-scan) {
+  position: absolute;
+  width: 46%;
+  height: 58%;
+  border-radius: 999px;
+  background: radial-gradient(circle, var(--lot-fx) 0%, transparent 68%);
+  filter: blur(22px);
+  opacity: 0.55;
+  animation: auction-drift 8.5s ease-in-out infinite;
+}
+
+.auction-lot-fx > span:nth-child(1) {
+  left: -12%;
+  bottom: -28%;
+}
+
+.auction-lot-fx > span:nth-child(2) {
+  right: -14%;
+  top: -30%;
+  width: 38%;
+  animation-duration: 11s;
+  animation-delay: -3.5s;
+}
+
+.auction-lot-fx > span:nth-child(3) {
+  left: 28%;
+  bottom: -36%;
+  width: 30%;
+  animation-duration: 9.5s;
+  animation-delay: -6s;
+}
+
+.auction-lot-scan {
+  position: absolute;
+  left: -30%;
+  bottom: 22%;
+  width: 36%;
+  height: 3px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, transparent, white, var(--lot-fx), transparent);
+  box-shadow: 0 0 12px var(--lot-fx);
+  opacity: 0;
+  animation: auction-scan 7s ease-in-out infinite;
+}
+
+.auction-lot-purple {
+  --lot-fx: #c084fc;
+  border-color: rgba(186, 170, 235, 0.42);
+  background:
+    radial-gradient(80% 48% at 50% 0%, rgba(186, 170, 235, 0.22), transparent 64%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.06), transparent 28%),
+    linear-gradient(180deg, #221c30 0%, #100e16 100%);
+}
+
+.auction-lot-pink {
+  --lot-fx: #f9a8d4;
+  border-color: rgba(255, 140, 196, 0.62);
+  background:
+    radial-gradient(80% 55% at 8% 0%, rgba(255, 150, 205, 0.32), transparent 52%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.05), transparent 28%),
+    linear-gradient(180deg, #3a2030 0%, #120e14 100%);
+}
+
+.auction-lot-gold {
+  --lot-fx: #e3c56a;
+  border-color: rgba(255, 214, 110, 0.72);
+  background:
+    radial-gradient(90% 70% at 50% -10%, rgba(255, 226, 140, 0.32), transparent 48%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.06), transparent 28%),
+    linear-gradient(160deg, #3a2c12 0%, #14110c 100%);
+}
+
+.auction-lot.is-starred {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 244, 210, 0.4),
+    0 0 18px color-mix(in srgb, var(--lot-fx) 32%, transparent),
+    0 8px 14px rgba(0, 0, 0, 0.32);
+}
+
+.auction-lot-quiet {
+  --lot-fx: #9aa8c0;
+}
+
+.auction-star,
+.auction-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  border: 1px solid rgba(227, 197, 106, 0.55);
+  background:
+    linear-gradient(180deg, rgba(255, 236, 190, 0.18), rgba(227, 197, 106, 0.05) 42%, rgba(0, 0, 0, 0.32));
+  color: #f6edd4;
+  font-size: 12px;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 244, 214, 0.35),
+    0 2px 0 rgba(0, 0, 0, 0.35);
+  cursor: pointer;
+}
+
+.auction-star[aria-pressed="true"],
+.auction-chip.is-on {
+  border-color: #ffe7a8;
+  color: #2a1c08;
+  background: linear-gradient(180deg, #ffe7a8, #e3c56a 55%, #a8842a);
+}
+
+.auction-chip {
+  color: #d7deea;
+  border-color: rgba(255, 255, 255, 0.18);
+}
+
+.auction-chip.is-on {
+  color: #2a1c08;
+}
+
+@keyframes auction-drift {
+  0%,
+  100% {
+    transform: translateY(10%) scale(0.92);
+    opacity: 0.4;
+  }
+  50% {
+    transform: translateY(-16%) scale(1.06);
+    opacity: 0.8;
+  }
+}
+
+@keyframes auction-scan {
+  0% {
+    transform: translateX(0);
+    opacity: 0;
+  }
+  18% {
+    opacity: 0.85;
+  }
+  100% {
+    transform: translateX(360%);
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .auction-lot-fx > span:not(.auction-lot-scan),
+  .auction-lot-scan {
+    animation: none;
+  }
+}
+
 .boss-frame {
   width: 100%;
   max-width: 1440px;

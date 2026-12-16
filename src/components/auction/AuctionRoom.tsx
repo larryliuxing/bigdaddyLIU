@@ -465,7 +465,7 @@ export function AuctionRoom({
           </div>
         </header>
 
-        <section className="relative z-10 mb-4 rounded-2xl border border-[var(--border-soft)] bg-[rgba(18,22,34,0.92)] p-4">
+        <section className="auction-lot auction-lot-quiet relative z-10 mb-4">
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-baseline gap-2">
               <h2 className="text-sm font-medium">动态</h2>
@@ -533,24 +533,12 @@ export function AuctionRoom({
                 ] as const
               ).map(([id, label]) => {
                 const on = hallFilter === id;
-                const tone =
-                  id === "purple"
-                    ? "border-[#c084fc] text-[#c084fc]"
-                    : id === "pink"
-                      ? "border-[#f9a8d4] text-[#f9a8d4]"
-                      : id === "gold" || id === "star"
-                        ? "border-[var(--accent-gold)] text-[var(--accent-gold)]"
-                        : "border-white/80 text-white";
                 return (
                   <button
                     key={id}
                     type="button"
                     aria-pressed={on}
-                    className={`rounded-full border px-3 py-1 text-sm ${
-                      on
-                        ? `${tone} bg-white/10`
-                        : "border-[var(--border-soft)] text-[var(--text-muted)]"
-                    }`}
+                    className={`auction-chip${on ? " is-on" : ""}`}
                     onClick={() => setHallFilter(id)}
                   >
                     {id === "star" ? (
@@ -572,7 +560,7 @@ export function AuctionRoom({
             </div>
           )}
           {waiting && (
-            <div className="rounded-2xl border border-[var(--border-soft)] bg-[rgba(18,22,34,0.95)] px-4 py-4">
+            <div className="auction-lot auction-lot-quiet px-4 py-4">
               <p className="text-lg font-medium">下一场尚未开拍</p>
               <p className="mt-1 text-sm text-[var(--text-muted)]">
                 {session?.scheduledStart
@@ -589,13 +577,13 @@ export function AuctionRoom({
           )}
 
           {live && activeItems.length === 0 && (
-            <div className="rounded-2xl border border-[var(--border-soft)] bg-[rgba(18,22,34,0.95)] py-10 text-center text-[var(--text-muted)]">
+            <div className="auction-lot auction-lot-quiet py-10 text-center text-[var(--text-muted)]">
               本场暂无竞拍中的拍品
             </div>
           )}
 
           {boardItems.length > 0 && visibleItems.length === 0 && (
-            <div className="rounded-2xl border border-[var(--border-soft)] bg-[rgba(18,22,34,0.95)] py-8 text-center text-sm text-[var(--text-muted)]">
+            <div className="auction-lot auction-lot-quiet py-8 text-center text-sm text-[var(--text-muted)]">
               {hallFilter === "star"
                 ? "还没有收藏。点拍品旁边的星，会排到最上面"
                 : hallFilter === "purple"
@@ -612,6 +600,12 @@ export function AuctionRoom({
               const isMine =
                 member != null && item.leadingBidderId === member.id;
               const starred = starredSet.has(item.id);
+              const lotTier =
+                item.quality === "gold"
+                  ? "gold"
+                  : item.quality === "pink" || item.quality === "special_pink"
+                    ? "pink"
+                    : "purple";
               const capRoll =
                 item.status === "rolling" &&
                 item.priceCap != null &&
@@ -653,13 +647,15 @@ export function AuctionRoom({
               return (
                 <article
                   key={item.id}
-                  className={`rounded-2xl border bg-[rgba(18,22,34,0.95)] p-4 ${
-                    starred
-                      ? "border-[var(--accent-gold)]"
-                      : "border-[var(--border-soft)]"
-                  }`}
+                  className={`auction-lot auction-lot-${lotTier}${starred ? " is-starred" : ""}`}
                 >
-                  <div className="flex flex-col gap-4 sm:flex-row">
+                  <span className="auction-lot-fx" aria-hidden>
+                    <span />
+                    <span />
+                    <span />
+                    <span className="auction-lot-scan" />
+                  </span>
+                  <div className="auction-lot-body flex flex-col gap-4 sm:flex-row">
                     <AuctionItemThumb
                       itemId={item.id}
                       imageData={item.imageData}
@@ -716,11 +712,7 @@ export function AuctionRoom({
                               aria-pressed={starred}
                               aria-label={starred ? "取消收藏" : "收藏"}
                               title={starred ? "取消收藏" : "收藏并置顶"}
-                              className={`flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-semibold ${
-                                starred
-                                  ? "border-[var(--accent-gold)] bg-[rgba(232,168,74,0.18)] text-[var(--accent-gold)]"
-                                  : "border-[var(--accent-gold)] text-[var(--accent-gold)]"
-                              }`}
+                              className="auction-star"
                               onClick={() => toggleStar(item.id)}
                             >
                               <StarIcon filled={starred} className="h-5 w-5" />
