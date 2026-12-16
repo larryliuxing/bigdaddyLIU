@@ -390,7 +390,7 @@ export interface GuildFundEntry {
   amount: number;
   transferredAt: string;
   createdBy: string | null;
-  /** Required on every outflow. Empty on deposits. */
+  /** Source on a deposit, purpose on an outflow. Shown to every member. */
   purpose: string | null;
 }
 

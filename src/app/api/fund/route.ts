@@ -52,10 +52,15 @@ export async function POST(request: Request) {
       { status: 400 },
     );
   }
-  const purpose = kind === "out" ? parseFundNote(body?.purpose) : null;
-  if (kind === "out" && !purpose) {
+  const purpose = parseFundNote(body?.purpose);
+  if (!purpose) {
     return NextResponse.json(
-      { error: "转出必须填写用途，全体成员都会看到" },
+      {
+        error:
+          kind === "out"
+            ? "转出必须填写用途，全体成员都会看到"
+            : "请填写这笔钱是哪来的，全体成员都会看到",
+      },
       { status: 400 },
     );
   }
@@ -112,7 +117,9 @@ export async function PATCH(request: Request) {
         error:
           message === "invalid fund purpose"
             ? "转出必须填写用途，全体成员都会看到"
-            : "调整失败",
+            : message === "invalid fund source"
+              ? "请填写这笔钱是哪来的，全体成员都会看到"
+              : "调整失败",
       },
       { status: 400 },
     );

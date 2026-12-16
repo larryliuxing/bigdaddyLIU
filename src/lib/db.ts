@@ -4611,9 +4611,9 @@ export function addGuildFundEntry(input: {
   const amount = parseFundDeposit(input.amount);
   const transferredAt = parseFundTransferredAt(input.transferredAt);
   const kind = input.kind === "out" ? "out" : "in";
-  const purpose = kind === "out" ? parseFundNote(input.purpose) : null;
-  if (amount == null || !transferredAt || (kind === "out" && !purpose)) {
-    throw new Error("invalid fund entry");
+  const purpose = parseFundNote(input.purpose);
+  if (amount == null || !transferredAt || !purpose) {
+    throw new Error(kind === "out" ? "invalid fund purpose" : "invalid fund source");
   }
   ensureDb()
     .prepare(
@@ -4649,12 +4649,11 @@ export function updateGuildFundEntry(input: {
     )
     .get(input.id) as { kind: string | null; purpose: string | null } | undefined;
   if (!existing) return null;
-  const purpose =
-    existing.kind === "out"
-      ? parseFundNote(input.purpose)
-      : existing.purpose?.trim() || null;
-  if (existing.kind === "out" && !purpose) {
-    throw new Error("invalid fund purpose");
+  const purpose = parseFundNote(input.purpose);
+  if (!purpose) {
+    throw new Error(
+      existing.kind === "out" ? "invalid fund purpose" : "invalid fund source",
+    );
   }
   const result = database
     .prepare(
