@@ -76,50 +76,22 @@ select {
   padding: 24px 20px 40px;
 }
 
-/* Auction lots use the boss metal frame. The light behind them drifts
-   upward instead of spinning around the border. */
+/* Same metal plate as .boss-tile.boss-card. No mask, no color-mix:
+   those were compiled away and the preview cards lost their frame. */
 .auction-lot {
-  --lot-fx: #c9d4e8;
+  --lot-fx: #c084fc;
   position: relative;
-  isolation: isolate;
   overflow: hidden;
-  border: 2px solid var(--lot-fx);
-  border-radius: 18px;
+  border: 2px solid #c084fc;
+  border-radius: 14px;
   background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.1), transparent 26%),
-    linear-gradient(180deg, #243044 0%, #121820 100%);
+    linear-gradient(#ffffff14, #0000 28%),
+    linear-gradient(#2a223c, #120e18);
   box-shadow:
-    inset 0 0 0 1px rgba(0, 0, 0, 0.55),
-    inset 0 1px 0 rgba(255, 255, 255, 0.32),
-    0 0 0 1px rgba(0, 0, 0, 0.75),
-    0 0 18px color-mix(in srgb, var(--lot-fx) 45%, transparent),
-    0 12px 22px rgba(0, 0, 0, 0.45);
+    inset 0 1px #ffffff38,
+    0 0 0 1px #00000080,
+    0 8px 14px #00000052;
   padding: 16px;
-}
-
-.auction-lot::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: 3;
-  padding: 1px;
-  border-radius: inherit;
-  pointer-events: none;
-  background: linear-gradient(
-    155deg,
-    color-mix(in srgb, var(--lot-fx) 70%, white) 0%,
-    transparent 36%,
-    color-mix(in srgb, var(--lot-fx) 28%, transparent) 68%,
-    color-mix(in srgb, var(--lot-fx) 55%, white) 100%
-  );
-  -webkit-mask:
-    linear-gradient(#000 0 0) content-box,
-    linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor;
-  mask:
-    linear-gradient(#000 0 0) content-box,
-    linear-gradient(#000 0 0);
-  mask-composite: exclude;
 }
 
 .auction-lot-body {
@@ -183,37 +155,44 @@ select {
 
 .auction-lot-purple {
   --lot-fx: #c084fc;
+  border-color: #c084fc;
   background:
-    radial-gradient(80% 48% at 50% 0%, rgba(192, 132, 252, 0.34), transparent 62%),
-    linear-gradient(180deg, rgba(255, 255, 255, 0.08), transparent 26%),
-    linear-gradient(180deg, #322848 0%, #1a1524 100%);
+    radial-gradient(80% 48% at 50% 0%, #c084fc57, #0000 62%),
+    linear-gradient(#ffffff14, #0000 26%),
+    linear-gradient(#322848, #1a1524);
 }
 
 .auction-lot-pink {
   --lot-fx: #f9a8d4;
+  border-color: #f9a8d4;
   background:
-    radial-gradient(80% 55% at 8% 0%, rgba(249, 168, 212, 0.4), transparent 52%),
-    linear-gradient(180deg, rgba(255, 255, 255, 0.07), transparent 26%),
-    linear-gradient(180deg, #4a2840 0%, #1c1218 100%);
+    radial-gradient(80% 55% at 8% 0%, #f9a8d466, #0000 52%),
+    linear-gradient(#ffffff12, #0000 26%),
+    linear-gradient(#4a2840, #1c1218);
 }
 
 .auction-lot-gold {
   --lot-fx: #e3c56a;
+  border-color: #e3c56a;
   background:
-    radial-gradient(90% 70% at 50% -10%, rgba(227, 197, 106, 0.42), transparent 48%),
-    linear-gradient(180deg, rgba(255, 255, 255, 0.08), transparent 26%),
-    linear-gradient(160deg, #4a3814 0%, #1c160c 100%);
+    radial-gradient(90% 70% at 50% -10%, #e3c56a6b, #0000 48%),
+    linear-gradient(#ffffff14, #0000 26%),
+    linear-gradient(#4a3814, #1c160c);
 }
 
 .auction-lot.is-starred {
   box-shadow:
-    inset 0 1px 0 rgba(255, 244, 210, 0.4),
-    0 0 18px color-mix(in srgb, var(--lot-fx) 32%, transparent),
-    0 8px 14px rgba(0, 0, 0, 0.32);
+    inset 0 1px #fff4d266,
+    0 0 18px #e3c56a66,
+    0 8px 14px #00000052;
 }
 
 .auction-lot-quiet {
   --lot-fx: #9aa8c0;
+  border-color: #ffffff29;
+  background:
+    linear-gradient(#ffffff14, #0000 28%),
+    linear-gradient(#1a222c, #0d131a);
 }
 
 .auction-star,
