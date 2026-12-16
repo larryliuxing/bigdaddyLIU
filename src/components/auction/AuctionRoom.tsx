@@ -75,23 +75,30 @@ const LOT_GLOW = {
   gold: "#e3c56a",
 } as const;
 
-function chipStyle(on: boolean): CSSProperties {
+function metalButton(on: boolean): CSSProperties {
   return {
     display: "inline-flex",
     alignItems: "center",
     justifyContent: "center",
     gap: 4,
-    minHeight: 34,
-    padding: "6px 14px",
+    minHeight: 32,
+    padding: "6px 12px",
     borderRadius: 8,
-    border: on ? "1px solid #ffe7a8" : "1px solid #9aa3b5",
-    background: on ? "#e3c56a" : "#232a3a",
-    color: on ? "#2a1c08" : "#f3f4f8",
-    fontSize: 14,
+    border: on ? "1px solid #ffe7a8" : "1px solid #e3c56a",
+    background: on
+      ? "linear-gradient(180deg, #ffe7a8, #e3c56a 55%, #a8842a)"
+      : "linear-gradient(180deg, #5a4620 0%, #2c220e 58%, #161108)",
+    color: on ? "#2a1c08" : "#ffe7a8",
+    fontSize: 13,
     fontWeight: 700,
     lineHeight: 1,
     cursor: "pointer",
+    boxShadow: "inset 0 1px 0 rgba(255,236,190,0.45), 0 2px 0 rgba(0,0,0,0.55)",
   };
+}
+
+function chipStyle(on: boolean): CSSProperties {
+  return metalButton(on);
 }
 
 const BID_BUTTON: CSSProperties = {
@@ -138,7 +145,7 @@ function lotMaterial(
     borderRadius: 16,
     padding: 18,
     border: `2px solid ${tint}`,
-    background: `linear-gradient(180deg, rgba(255,255,255,0.16), rgba(255,255,255,0) 18%), linear-gradient(180deg, ${top}, ${bottom})`,
+    background: `radial-gradient(72% 42% at 50% 122%, rgba(255,255,255,0.22), ${tint}5c 30%, rgba(255,255,255,0) 70%), linear-gradient(180deg, rgba(255,255,255,0.1), rgba(255,255,255,0) 14%), linear-gradient(180deg, ${top}, ${bottom})`,
     boxShadow: starred
       ? `inset 0 1px 0 rgba(255,255,255,0.4), 0 0 12px ${tint}aa, 0 0 28px ${tint}66, 0 14px 28px rgba(0,0,0,0.4)`
       : `inset 0 1px 0 rgba(255,255,255,0.28), 0 0 10px ${tint}88, 0 0 24px ${tint}44, 0 14px 28px rgba(0,0,0,0.4)`,
@@ -787,23 +794,7 @@ export function AuctionRoom({
                               aria-label={starred ? "取消收藏" : "收藏"}
                               title={starred ? "取消收藏" : "收藏并置顶"}
                               className="auction-star"
-                              style={{
-                                display: "inline-flex",
-                                alignItems: "center",
-                                gap: 6,
-                                minHeight: 30,
-                                padding: "4px 10px",
-                                borderRadius: 999,
-                                border: starred
-                                  ? "1px solid rgba(227,197,106,0.72)"
-                                  : "1px solid rgba(255,255,255,0.16)",
-                                background: starred
-                                  ? "rgba(227,197,106,0.16)"
-                                  : "rgba(255,255,255,0.06)",
-                                color: starred ? "#f6e7b8" : "rgba(255,255,255,0.86)",
-                                fontSize: 12,
-                                fontWeight: 600,
-                              }}
+                              style={metalButton(starred)}
                               onClick={() => toggleStar(item.id)}
                             >
                               <StarIcon filled={starred} className="h-5 w-5" />
