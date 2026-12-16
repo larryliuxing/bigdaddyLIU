@@ -76,22 +76,20 @@ select {
   padding: 24px 20px 40px;
 }
 
-/* Same metal plate as .boss-tile.boss-card. No mask, no color-mix:
-   those were compiled away and the preview cards lost their frame. */
+/* Quiet glass card. The live item frame is also set inline so it still
+   shows if this class is missing from the served stylesheet. */
 .auction-lot {
-  --lot-fx: #c084fc;
   position: relative;
   overflow: hidden;
-  border: 2px solid #c084fc;
-  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 20px;
   background:
-    linear-gradient(#ffffff14, #0000 28%),
-    linear-gradient(#2a223c, #120e18);
+    linear-gradient(180deg, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0) 22%),
+    linear-gradient(180deg, #1c1c1f, #121214);
   box-shadow:
-    inset 0 1px #ffffff38,
-    0 0 0 1px #00000080,
-    0 8px 14px #00000052;
-  padding: 16px;
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    0 16px 36px rgba(0, 0, 0, 0.28);
+  padding: 18px;
 }
 
 .auction-lot-body {
@@ -99,105 +97,12 @@ select {
   z-index: 1;
 }
 
-.lot-fx {
-  position: absolute;
-  inset: 0;
-  z-index: 0;
-  overflow: hidden;
-  border-radius: inherit;
-  pointer-events: none;
-}
-
-.lot-line {
-  position: absolute;
-  pointer-events: none;
-  background-repeat: no-repeat;
-}
-
-.lot-line-top,
-.lot-line-bottom {
-  left: 10px;
-  right: 10px;
-  height: 1px;
-  background-image:
-    linear-gradient(90deg, #0000, var(--lot-glow), #fff, var(--lot-glow), #0000),
-    linear-gradient(90deg, #0000, var(--lot-glow), #0000);
-  background-size: 18% 100%, 100% 100%;
-  animation: lot-line-x 4.4s linear infinite;
-}
-
-.lot-line-top {
-  top: 5px;
-}
-
-.lot-line-bottom {
-  bottom: 5px;
-  animation-delay: -2.2s;
-  animation-direction: reverse;
-}
-
-.lot-line-left,
-.lot-line-right {
-  top: 10px;
-  bottom: 10px;
-  width: 1px;
-  background-image:
-    linear-gradient(#0000, var(--lot-glow), #fff, var(--lot-glow), #0000),
-    linear-gradient(#0000, var(--lot-glow), #0000);
-  background-size: 100% 18%, 100% 100%;
-  animation: lot-line-y 5.2s linear infinite;
-}
-
-.lot-line-left {
-  left: 5px;
-}
-
-.lot-line-right {
-  right: 5px;
-  animation-delay: -2.6s;
-  animation-direction: reverse;
-}
-
-.auction-lot-purple {
-  --lot-fx: #c084fc;
-  border-color: #c084fc;
-  background:
-    radial-gradient(80% 48% at 50% 0%, #c084fc57, #0000 62%),
-    linear-gradient(#ffffff14, #0000 26%),
-    linear-gradient(#322848, #1a1524);
-}
-
-.auction-lot-pink {
-  --lot-fx: #f9a8d4;
-  border-color: #f9a8d4;
-  background:
-    radial-gradient(80% 55% at 8% 0%, #f9a8d466, #0000 52%),
-    linear-gradient(#ffffff12, #0000 26%),
-    linear-gradient(#4a2840, #1c1218);
-}
-
-.auction-lot-gold {
-  --lot-fx: #e3c56a;
-  border-color: #e3c56a;
-  background:
-    radial-gradient(90% 70% at 50% -10%, #e3c56a6b, #0000 48%),
-    linear-gradient(#ffffff14, #0000 26%),
-    linear-gradient(#4a3814, #1c160c);
-}
-
-.auction-lot.is-starred {
-  box-shadow:
-    inset 0 1px #fff4d266,
-    0 0 18px #e3c56a66,
-    0 8px 14px #00000052;
-}
-
 .auction-lot-quiet {
-  --lot-fx: #9aa8c0;
-  border-color: #ffffff29;
+  border-color: rgba(255, 255, 255, 0.1);
   background:
-    linear-gradient(#ffffff14, #0000 28%),
-    linear-gradient(#1a222c, #0d131a);
+    linear-gradient(180deg, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0) 24%),
+    linear-gradient(180deg, #1a1a1d, #121214);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
 }
 
 .auction-star,
@@ -234,30 +139,6 @@ select {
 
 .auction-chip.is-on {
   color: #2a1c08;
-}
-
-@keyframes lot-line-x {
-  from {
-    background-position: -20% 0, 0 0;
-  }
-  to {
-    background-position: 120% 0, 0 0;
-  }
-}
-
-@keyframes lot-line-y {
-  from {
-    background-position: 0 -20%, 0 0;
-  }
-  to {
-    background-position: 0 120%, 0 0;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .lot-line {
-    animation: none;
-  }
 }
 
 .boss-frame {

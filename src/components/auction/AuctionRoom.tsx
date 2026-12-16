@@ -120,20 +120,23 @@ const DICE_BUTTON: CSSProperties = {
   cursor: "pointer",
 };
 
-const LOT_FRAME: Record<"purple" | "pink" | "gold", CSSProperties> = {
-  purple: {
-    border: "2px solid #c084fc",
-    background: "linear-gradient(#322848, #1a1524)",
-  },
-  pink: {
-    border: "2px solid #f9a8d4",
-    background: "linear-gradient(#4a2840, #1c1218)",
-  },
-  gold: {
-    border: "2px solid #e3c56a",
-    background: "linear-gradient(#4a3814, #1c160c)",
-  },
-};
+function lotMaterial(
+  tier: "purple" | "pink" | "gold",
+  starred: boolean,
+): CSSProperties {
+  const tint = LOT_GLOW[tier];
+  return {
+    position: "relative",
+    overflow: "hidden",
+    borderRadius: 20,
+    padding: 18,
+    border: "1px solid rgba(255,255,255,0.16)",
+    background: `linear-gradient(180deg, ${tint}22, rgba(255,255,255,0) 26%), linear-gradient(180deg, rgba(255,255,255,0.08), rgba(255,255,255,0) 18%), linear-gradient(180deg, #1e1e22, #121214)`,
+    boxShadow: starred
+      ? `inset 0 1px 0 rgba(255,255,255,0.34), 0 0 0 1px ${tint}66, 0 18px 40px rgba(0,0,0,0.32)`
+      : `inset 0 1px 0 ${tint}99, 0 18px 40px rgba(0,0,0,0.32)`,
+  };
+}
 
 function itemStatusLabel(status: AuctionItem["status"]) {
   return auctionItemStatusLabel(status);
@@ -500,28 +503,6 @@ export function AuctionRoom({
 
   return (
     <div className="app-shell">
-      <style>{`
-        .lot-fx { position: absolute; inset: 0; z-index: 0; overflow: hidden; border-radius: inherit; pointer-events: none; }
-        .lot-line { position: absolute; pointer-events: none; background-repeat: no-repeat; }
-        .lot-line-top, .lot-line-bottom {
-          left: 10px; right: 10px; height: 1px;
-          background-image: linear-gradient(90deg, #0000, var(--lot-glow), #fff, var(--lot-glow), #0000), linear-gradient(90deg, #0000, var(--lot-glow), #0000);
-          background-size: 18% 100%, 100% 100%;
-          animation: lot-line-x 4.4s linear infinite;
-        }
-        .lot-line-top { top: 5px; }
-        .lot-line-bottom { bottom: 5px; animation-delay: -2.2s; animation-direction: reverse; }
-        .lot-line-left, .lot-line-right {
-          top: 10px; bottom: 10px; width: 1px;
-          background-image: linear-gradient(#0000, var(--lot-glow), #fff, var(--lot-glow), #0000), linear-gradient(#0000, var(--lot-glow), #0000);
-          background-size: 100% 18%, 100% 100%;
-          animation: lot-line-y 5.2s linear infinite;
-        }
-        .lot-line-left { left: 5px; }
-        .lot-line-right { right: 5px; animation-delay: -2.6s; animation-direction: reverse; }
-        @keyframes lot-line-x { from { background-position: -20% 0, 0 0; } to { background-position: 120% 0, 0 0; } }
-        @keyframes lot-line-y { from { background-position: 0 -20%, 0 0; } to { background-position: 0 120%, 0 0; } }
-      `}</style>
       <div className="auction-frame">
         <div className="grid-bg" />
 
@@ -739,21 +720,8 @@ export function AuctionRoom({
                   key={item.id}
                   data-lot-frame={lotTier}
                   className={`auction-lot auction-lot-${lotTier}${starred ? " is-starred" : ""}`}
-                  style={{
-                    ...LOT_FRAME[lotTier],
-                    ["--lot-glow" as string]: LOT_GLOW[lotTier],
-                    borderRadius: 14,
-                    padding: 16,
-                    position: "relative",
-                    overflow: "hidden",
-                  }}
+                  style={lotMaterial(lotTier, starred)}
                 >
-                  <span className="lot-fx" aria-hidden>
-                    <span className="lot-line lot-line-top" />
-                    <span className="lot-line lot-line-bottom" />
-                    <span className="lot-line lot-line-left" />
-                    <span className="lot-line lot-line-right" />
-                  </span>
                   <div className="auction-lot-body flex flex-col gap-4 sm:flex-row">
                     <AuctionItemThumb
                       itemId={item.id}
@@ -816,18 +784,18 @@ export function AuctionRoom({
                                 display: "inline-flex",
                                 alignItems: "center",
                                 gap: 6,
-                                minHeight: 32,
-                                padding: "5px 12px",
-                                borderRadius: 8,
+                                minHeight: 30,
+                                padding: "4px 10px",
+                                borderRadius: 999,
                                 border: starred
-                                  ? "1px solid #ffe7a8"
-                                  : "1px solid #e3c56a",
+                                  ? "1px solid rgba(227,197,106,0.72)"
+                                  : "1px solid rgba(255,255,255,0.16)",
                                 background: starred
-                                  ? "linear-gradient(180deg, #ffe7a8, #e3c56a 55%, #a8842a)"
-                                  : "linear-gradient(180deg, #5a4620 0%, #2c220e 58%, #161108 100%)",
-                                color: starred ? "#2a1c08" : "#ffe7a8",
-                                fontSize: 13,
-                                fontWeight: 650,
+                                  ? "rgba(227,197,106,0.16)"
+                                  : "rgba(255,255,255,0.06)",
+                                color: starred ? "#f6e7b8" : "rgba(255,255,255,0.86)",
+                                fontSize: 12,
+                                fontWeight: 600,
                               }}
                               onClick={() => toggleStar(item.id)}
                             >
