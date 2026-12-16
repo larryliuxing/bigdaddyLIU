@@ -200,7 +200,8 @@ export function ParticipantOcrPanel({
   async function runOcr(rect: RatioRect) {
     if (!imageSource) return;
     setRecognizing(true);
-    setStatus("正在识别框内人名…");
+    const tall = (imgRef.current?.naturalHeight ?? 0) > 1400;
+    setStatus(tall ? "名单较长，正在逐段识别，请稍等…" : "正在识别框内人名…");
     setPickingName(null);
     try {
       const ocr = await recognizeParticipantNamesInRect(imageSource, rect);

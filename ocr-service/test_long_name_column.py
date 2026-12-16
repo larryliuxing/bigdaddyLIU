@@ -38,6 +38,7 @@ def main() -> None:
     _assert_sliced(_name_column(15), "dark-15", 12)
     _assert_sliced(_name_column(15, dark=False), "white-15", 12)
     _assert_sliced(_name_column(30, gap=80), "dark-30", 24)
+    _assert_sliced(_name_column(45), "dark-45", 40)
 
     samples = Path(__file__).resolve().parent / "samples"
     paste = Image.open(samples / "name-list-paste.png")

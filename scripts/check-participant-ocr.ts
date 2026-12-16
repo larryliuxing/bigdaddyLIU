@@ -327,7 +327,11 @@ assert.ok(longColumn[1].y + longColumn[1].h >= 1562);
 assert.ok(longColumn[0].y + longColumn[0].h > longColumn[1].y);
 const veryLong = nameColumnStripOffsets(4000);
 assert.ok(veryLong.length >= 4);
-assert.ok(veryLong.length <= 6);
+const fortyFive = nameColumnStripOffsets(4826);
+assert.ok(fortyFive.length >= 6);
+assert.ok(fortyFive[fortyFive.length - 1].y + fortyFive[fortyFive.length - 1].h >= 4826);
+const phoneScroll = nameColumnStripOffsets(12000);
+assert.ok(phoneScroll[phoneScroll.length - 1].y + phoneScroll[phoneScroll.length - 1].h >= 12000);
 
 const copied = pairOcrNamesToMembers(
   ["安禾丷", "King爷", "I念秋I", "金为何物 | 夺金", "ChatGPT", "队伍1"],

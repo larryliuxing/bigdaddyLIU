@@ -279,7 +279,10 @@ const OCR_DATA_URL_LIMIT = 450_000;
 /** A name column taller than this is sent in overlapping strips. */
 export const NAME_COLUMN_STRIP_PX = 1000;
 export const NAME_COLUMN_STRIP_OVERLAP = 120;
-export const NAME_COLUMN_STRIP_MAX = 6;
+// A phone-length scroll of a name column can be well past 10,000px.
+// Each strip is one recognition call, so this cap is how far down we read,
+// not how many names share one timeout.
+export const NAME_COLUMN_STRIP_MAX = 24;
 
 /**
  * Where to cut a tall name list so each piece stays readable.
@@ -363,13 +366,21 @@ type Attempt = {
 async function recognizeColumn(payloads: string[]): Promise<PaddleOcrResult> {
   const lines: string[] = [];
   const texts: string[] = [];
-  for (let i = 0; i < payloads.length; i += 4) {
-    const chunk = payloads.slice(i, i + 4).filter(Boolean);
-    if (!chunk.length) continue;
-    const result = await recognizeWithPaddle(chunk, "participant_names");
-    if (result.text) texts.push(result.text);
-    lines.push(...result.lines);
+  let lastError: Error | null = null;
+  // One strip per call. Four strips in one call become more plates than
+  // the deadline allows, the request times out, and a long list comes
+  // back empty. A later strip failing keeps the names already read.
+  for (const payload of payloads) {
+    if (!payload) continue;
+    try {
+      const result = await recognizeWithPaddle([payload], "participant_names");
+      if (result.text) texts.push(result.text);
+      lines.push(...result.lines);
+    } catch (err) {
+      lastError = err instanceof Error ? err : new Error("识别失败");
+    }
   }
+  if (!lines.length && !texts.length && lastError) throw lastError;
   return { text: texts.join("\n"), lines };
 }
 
