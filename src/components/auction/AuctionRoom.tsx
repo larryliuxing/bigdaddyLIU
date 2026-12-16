@@ -120,21 +120,28 @@ const DICE_BUTTON: CSSProperties = {
   cursor: "pointer",
 };
 
+const LOT_PLATE = {
+  purple: ["#2c2440", "#16131f"],
+  pink: ["#3a2434", "#181216"],
+  gold: ["#3a3018", "#16140e"],
+} as const;
+
 function lotMaterial(
   tier: "purple" | "pink" | "gold",
   starred: boolean,
 ): CSSProperties {
   const tint = LOT_GLOW[tier];
+  const [top, bottom] = LOT_PLATE[tier];
   return {
     position: "relative",
     overflow: "hidden",
-    borderRadius: 20,
+    borderRadius: 16,
     padding: 18,
-    border: "1px solid rgba(255,255,255,0.16)",
-    background: `linear-gradient(180deg, ${tint}22, rgba(255,255,255,0) 26%), linear-gradient(180deg, rgba(255,255,255,0.08), rgba(255,255,255,0) 18%), linear-gradient(180deg, #1e1e22, #121214)`,
+    border: `2px solid ${tint}`,
+    background: `linear-gradient(180deg, rgba(255,255,255,0.16), rgba(255,255,255,0) 18%), linear-gradient(180deg, ${top}, ${bottom})`,
     boxShadow: starred
-      ? `inset 0 1px 0 rgba(255,255,255,0.34), 0 0 0 1px ${tint}55, 0 0 22px ${tint}44, 0 18px 40px rgba(0,0,0,0.32)`
-      : `inset 0 1px 0 ${tint}99, 0 0 18px ${tint}33, 0 18px 40px rgba(0,0,0,0.32)`,
+      ? `inset 0 1px 0 rgba(255,255,255,0.4), 0 0 12px ${tint}aa, 0 0 28px ${tint}66, 0 14px 28px rgba(0,0,0,0.4)`
+      : `inset 0 1px 0 rgba(255,255,255,0.28), 0 0 10px ${tint}88, 0 0 24px ${tint}44, 0 14px 28px rgba(0,0,0,0.4)`,
   };
 }
 
