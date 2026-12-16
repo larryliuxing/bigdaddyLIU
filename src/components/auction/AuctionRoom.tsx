@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useRouter } from "next/navigation";
 import type {
   AuctionItem,
@@ -29,8 +29,6 @@ import { isPinkAuction } from "@/lib/auction/pink";
 import {
   buildNowPlayingDanmaku,
   parseFanfareKind,
-  playBidFanfare,
-  unlockBidFanfare,
 } from "@/lib/auction/bidFanfare";
 import { mergeAuctionRoom } from "@/lib/auction/mergeRoom";
 import {
@@ -39,7 +37,52 @@ import {
   writeAuctionStars,
   type AuctionHallFilter,
 } from "@/lib/auction/hallFilter";
-import { getSoundVolume } from "@/lib/sound/volume";
+
+const HALL_LINES = [
+  "这件紫的，谁还看着",
+  "金色先别眨眼",
+  "起拍这个价，能坐住",
+  "分红名单挺长",
+  "最后一分钟才见真章",
+  "先点个星，免得滑走",
+  "粉色这件看着能打",
+  "自己人的场，别倒爷",
+  "加价幅度不小",
+  "同名以前卖得更高",
+  "装备图一亮我就坐直了",
+  "一盟的件，二盟也看着",
+  "限价那件，骰子备好",
+  "开拍前把心仪的星点上",
+  "还在起拍，别急着梭",
+  "有人在蹲金色",
+  "这名字我眼熟",
+  "本场一起拍，别看串了",
+  "星标的会排到最上面",
+  "待开拍的先看看成色",
+  "后面还有件，别一次打光",
+  "这件我上次错过了",
+  "大厅里先刷个到",
+  "价格还早，能慢慢看",
+  "别只盯着动态",
+  "手快的人已经在数加价了",
+  "这成色，值得留一下",
+  "开场先观望也行",
+];
+
+const LOT_FRAME: Record<"purple" | "pink" | "gold", CSSProperties> = {
+  purple: {
+    border: "2px solid #c084fc",
+    background: "linear-gradient(#322848, #1a1524)",
+  },
+  pink: {
+    border: "2px solid #f9a8d4",
+    background: "linear-gradient(#4a2840, #1c1218)",
+  },
+  gold: {
+    border: "2px solid #e3c56a",
+    background: "linear-gradient(#4a3814, #1c160c)",
+  },
+};
 
 function itemStatusLabel(status: AuctionItem["status"]) {
   return auctionItemStatusLabel(status);
@@ -54,7 +97,6 @@ export function AuctionRoom({
 }) {
   const router = useRouter();
   const [room, setRoom] = useState<AuctionRoomState | null>(initialRoom);
-  const [soundOn, setSoundOn] = useState(true);
   const [error, setError] = useState("");
   const [toast, setToast] = useState("");
   const [remaining, setRemaining] = useState<number | null>(
@@ -71,13 +113,13 @@ export function AuctionRoom({
   const [danmaku, setDanmaku] = useState<
     Array<{ id: string; text: string; top: number; variant: "bid" | "track" }>
   >([]);
+  const lastHallLine = useRef(-1);
   const staticItemsKeyRef = useRef(
     (initialRoom?.items ?? []).map((item) => item.id).join(","),
   );
   const staticSessionStatusRef = useRef<string | null>(
     initialRoom?.session?.status ?? null,
   );
-  const audioCtxRef = useRef<AudioContext | null>(null);
   const lastEventIdRef = useRef(0);
   const eventsBootstrapped = useRef(false);
   const remainingActive = remaining != null;
@@ -91,7 +133,7 @@ export function AuctionRoom({
     top: number,
   ) {
     setDanmaku((prev) => [
-      ...prev.filter((d) => d.id !== key).slice(-10),
+      ...prev.filter((d) => d.id !== key).slice(-36),
       { id: key, text, top, variant },
     ]);
     window.setTimeout(() => {
@@ -100,14 +142,31 @@ export function AuctionRoom({
   }
 
   useEffect(() => {
-    const unlock = () => {
-      void unlockBidFanfare();
+    let seq = 0;
+    const spawn = () => {
+      let index = Math.floor(Math.random() * HALL_LINES.length);
+      if (index === lastHallLine.current) {
+        index = (index + 1) % HALL_LINES.length;
+      }
+      lastHallLine.current = index;
+      pushDanmaku(
+        HALL_LINES[index],
+        `hall-${seq++}-${index}`,
+        index % 2 === 0 ? "bid" : "track",
+        4 + Math.random() * 88,
+      );
     };
-    window.addEventListener("pointerdown", unlock, { once: true });
-    return () => window.removeEventListener("pointerdown", unlock);
+    const timers = Array.from({ length: 8 }, (_, i) =>
+      window.setTimeout(spawn, i * 160),
+    );
+    const interval = window.setInterval(spawn, 520);
+    return () => {
+      timers.forEach((timer) => window.clearTimeout(timer));
+      window.clearInterval(interval);
+    };
   }, []);
 
-  // Play fanfare + dual danmaku for everyone when a high bid lands
+  // High bids still fly across the hall. The bid sound toggle is gone.
   useEffect(() => {
     const events = room?.recentEvents ?? [];
     if (!events.length) return;
@@ -133,9 +192,8 @@ export function AuctionRoom({
         "track",
         Math.min(70, lane + 18),
       );
-      if (soundOn) void playBidFanfare(tier);
     }
-  }, [room?.recentEvents, soundOn]);
+  }, [room?.recentEvents]);
 
   useEffect(() => {
     let alive = true;
@@ -261,26 +319,6 @@ export function AuctionRoom({
     return String(min);
   }
 
-  function playBidSound() {
-    if (!soundOn) return;
-    try {
-      const ctx =
-        audioCtxRef.current ??
-        new AudioContext();
-      audioCtxRef.current = ctx;
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.frequency.value = 880;
-      gain.gain.value = 0.04 * getSoundVolume();
-      osc.start();
-      osc.stop(ctx.currentTime + 0.08);
-    } catch {
-      /* ignore */
-    }
-  }
-
   async function placeBid(itemId: number) {
     setError("");
     setBiddingId(itemId);
@@ -370,8 +408,6 @@ export function AuctionRoom({
       setToast(
         data.bid?.amount != null ? `你出价 ¥${data.bid.amount}` : "出价成功",
       );
-      // Tiny beep only for normal bids; high tiers use fanfare via event sync
-      if (!(data.bid?.amount > 300)) playBidSound();
       window.setTimeout(() => setToast(""), 1600);
     } finally {
       setBiddingId(null);
@@ -478,17 +514,6 @@ export function AuctionRoom({
                   <strong>{formatCountdown(remaining)}</strong>
                 </span>
               )}
-              <label className="flex items-center gap-1.5 text-xs text-[var(--text-muted)]">
-                <input
-                  type="checkbox"
-                  checked={soundOn}
-                  onChange={(e) => {
-                    setSoundOn(e.target.checked);
-                    if (e.target.checked) void unlockBidFanfare();
-                  }}
-                />
-                出价音效
-              </label>
             </div>
           </div>
           <ul className="max-h-56 space-y-1.5 overflow-y-auto overscroll-contain pr-1 text-sm text-[var(--text-muted)] sm:max-h-72">
@@ -647,7 +672,17 @@ export function AuctionRoom({
               return (
                 <article
                   key={item.id}
+                  data-lot-frame={lotTier}
                   className={`auction-lot auction-lot-${lotTier}${starred ? " is-starred" : ""}`}
+                  style={{
+                    ...LOT_FRAME[lotTier],
+                    borderRadius: 14,
+                    padding: 16,
+                    position: "relative",
+                    overflow: "hidden",
+                    boxShadow:
+                      "inset 0 1px #ffffff38, 0 0 0 1px #00000080, 0 8px 14px #00000052",
+                  }}
                 >
                   <span className="auction-lot-fx" aria-hidden>
                     <span />
@@ -713,6 +748,23 @@ export function AuctionRoom({
                               aria-label={starred ? "取消收藏" : "收藏"}
                               title={starred ? "取消收藏" : "收藏并置顶"}
                               className="auction-star"
+                              style={{
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: 6,
+                                minHeight: 32,
+                                padding: "5px 12px",
+                                borderRadius: 8,
+                                border: starred
+                                  ? "1px solid #ffe7a8"
+                                  : "1px solid #e3c56a",
+                                background: starred
+                                  ? "linear-gradient(180deg, #ffe7a8, #e3c56a 55%, #a8842a)"
+                                  : "linear-gradient(180deg, #5a4620 0%, #2c220e 58%, #161108 100%)",
+                                color: starred ? "#2a1c08" : "#ffe7a8",
+                                fontSize: 13,
+                                fontWeight: 650,
+                              }}
                               onClick={() => toggleStar(item.id)}
                             >
                               <StarIcon filled={starred} className="h-5 w-5" />
@@ -978,7 +1030,7 @@ export function AuctionRoom({
           </div>
         )}
 
-        <div className="pointer-events-none fixed inset-x-0 top-14 z-[60] h-56 overflow-hidden">
+        <div className="pointer-events-none fixed inset-0 z-[60] overflow-hidden">
           {danmaku.map((d) => (
             <div
               key={d.id}
