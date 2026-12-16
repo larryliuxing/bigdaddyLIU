@@ -1,5 +1,6 @@
 "use client";
 
+import type { CSSProperties } from "react";
 import type { ItemPriceStats } from "@/lib/types";
 
 function money(n: number) {
@@ -10,11 +11,13 @@ function money(n: number) {
 export function ItemPriceStatsLine({
   stats,
   className,
+  style,
   variant = "inline",
   emptyLabel = "暂无同名成交记录",
 }: {
   stats: ItemPriceStats | null | undefined;
   className?: string;
+  style?: CSSProperties;
   /** `panel` = labeled 最高/最低/平均 row for the add-item form. */
   variant?: "inline" | "panel";
   emptyLabel?: string | null;
@@ -22,7 +25,10 @@ export function ItemPriceStatsLine({
   if (!stats || stats.count <= 0) {
     if (emptyLabel == null) return null;
     return (
-      <p className={`text-xs text-[var(--text-muted)] ${className ?? ""}`}>
+      <p
+        className={`text-xs text-[var(--text-muted)] ${className ?? ""}`}
+        style={style}
+      >
         {emptyLabel}
       </p>
     );
@@ -57,7 +63,7 @@ export function ItemPriceStatsLine({
   }
 
   return (
-    <p className={`text-xs text-[var(--text-muted)] ${className ?? ""}`}>
+    <p className={`text-xs text-[var(--text-muted)] ${className ?? ""}`} style={style}>
       历史同名 {stats.count} 次成交 · 最高{" "}
       <span className="text-[var(--accent-gold)]">{money(stats.high)}</span>
       {" · "}最低 {money(stats.low)}

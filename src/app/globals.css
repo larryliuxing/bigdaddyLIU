@@ -76,6 +76,71 @@ select {
   padding: 24px 20px 40px;
 }
 
+/* Quiet glass card. The live item frame is also set inline so it still
+   shows if this class is missing from the served stylesheet. */
+.auction-lot {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 20px;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0) 22%),
+    linear-gradient(180deg, #1c1c1f, #121214);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    0 16px 36px rgba(0, 0, 0, 0.28);
+  padding: 18px;
+}
+
+.auction-lot-body {
+  position: relative;
+  z-index: 1;
+}
+
+.auction-lot-quiet {
+  border-color: rgba(255, 255, 255, 0.1);
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0) 24%),
+    linear-gradient(180deg, #1a1a1d, #121214);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+
+.auction-star,
+.auction-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 32px;
+  padding: 5px 12px;
+  border-radius: 8px;
+  border: 1px solid #e3c56a;
+  background: linear-gradient(180deg, #5a4620 0%, #2c220e 58%, #161108 100%);
+  color: #ffe7a8;
+  font-size: 12px;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 236, 190, 0.55),
+    0 2px 0 rgba(0, 0, 0, 0.65);
+  cursor: pointer;
+}
+
+.auction-star[aria-pressed="true"],
+.auction-chip.is-on {
+  border-color: #ffe7a8;
+  color: #2a1c08;
+  background: linear-gradient(180deg, #ffe7a8, #e3c56a 55%, #a8842a);
+}
+
+.auction-chip {
+  color: #d7deea;
+  border-color: rgba(255, 255, 255, 0.18);
+}
+
+.auction-chip.is-on {
+  color: #2a1c08;
+}
+
 .boss-frame {
   width: 100%;
   max-width: 1440px;
@@ -1053,6 +1118,47 @@ select {
 @media (min-width: 768px) {
   .auction-danmaku {
     font-size: 1.55rem;
+  }
+}
+
+@keyframes tip-danmaku-fly {
+  from {
+    transform: translateX(105vw);
+    opacity: 0;
+  }
+  8% {
+    opacity: 0.58;
+  }
+  88% {
+    opacity: 0.58;
+  }
+  to {
+    transform: translateX(-120%);
+    opacity: 0;
+  }
+}
+
+.tip-danmaku {
+  position: absolute;
+  left: 0;
+  max-width: none;
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(227, 197, 106, 0.35);
+  background: rgba(18, 16, 12, 0.38);
+  color: #ffe7a8;
+  font-size: 0.95rem;
+  font-weight: 650;
+  line-height: 1.35;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  pointer-events: none;
+  animation: tip-danmaku-fly 13s linear forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tip-danmaku {
+    display: none;
   }
 }
 

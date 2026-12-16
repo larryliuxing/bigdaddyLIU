@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useRouter } from "next/navigation";
 import type {
   AuctionItem,
@@ -14,6 +14,7 @@ import {
   auctionItemStatusLabel,
 } from "@/lib/auction/client";
 import { DiceIcon, GavelIcon, StarIcon } from "@/components/Icons";
+import { DanmakuToggle, useDanmakuOn } from "@/components/DanmakuTips";
 import { DividendReportView } from "./DividendReportView";
 import { AllianceTag } from "./AllianceTag";
 import { AuctionResultsByWinner } from "./AuctionResultsByWinner";
@@ -27,10 +28,8 @@ import { ITEM_LAST_MINUTE_MS } from "@/lib/auction/itemClock";
 import { anonymousBidderLabel } from "@/lib/auction/bidderPrivacy";
 import { isPinkAuction } from "@/lib/auction/pink";
 import {
-  buildNowPlayingDanmaku,
   parseFanfareKind,
-  playBidFanfare,
-  unlockBidFanfare,
+  type BidFanfareTier,
 } from "@/lib/auction/bidFanfare";
 import { mergeAuctionRoom } from "@/lib/auction/mergeRoom";
 import {
@@ -39,7 +38,135 @@ import {
   writeAuctionStars,
   type AuctionHallFilter,
 } from "@/lib/auction/hallFilter";
-import { getSoundVolume } from "@/lib/sound/volume";
+
+const BID_BURST: Record<BidFanfareTier, string[]> = {
+  300: [
+    "三百了",
+    "有人认真看上这件了",
+    "这价，坐直了",
+    "开胃的一手",
+    "后面还会有人加",
+    "大厅里都看见了",
+    "这件开始有价了",
+  ],
+  600: [
+    "六百了，还有谁",
+    "这件抢起来了",
+    "手别松",
+    "再往上就过千",
+    "场子热了",
+    "这成色，配这个价",
+    "跟还是看着，自己选",
+  ],
+  1000: [
+    "过千了",
+    "这一下，全场都看见了",
+    "上千的手笔",
+    "这件要定了",
+    "还有人跟吗",
+    "价到这儿，不是随便看看",
+    "要么跟上，要么看着他拿",
+  ],
+};
+
+const LOT_GLOW = {
+  purple: "#c084fc",
+  pink: "#f9a8d4",
+  gold: "#e3c56a",
+} as const;
+
+function metalButton(on: boolean): CSSProperties {
+  return {
+    display: "inline-flex",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 4,
+    minHeight: 32,
+    padding: "6px 12px",
+    borderRadius: 8,
+    border: on ? "1px solid #ffe7a8" : "1px solid #e3c56a",
+    background: on
+      ? "linear-gradient(180deg, #ffe7a8, #e3c56a 55%, #a8842a)"
+      : "linear-gradient(180deg, #5a4620 0%, #2c220e 58%, #161108)",
+    color: on ? "#2a1c08" : "#ffe7a8",
+    fontSize: 13,
+    fontWeight: 700,
+    lineHeight: 1,
+    cursor: "pointer",
+    boxShadow: "inset 0 1px 0 rgba(255,236,190,0.45), 0 2px 0 rgba(0,0,0,0.55)",
+  };
+}
+
+function chipStyle(on: boolean): CSSProperties {
+  return metalButton(on);
+}
+
+const BID_BUTTON: CSSProperties = {
+  background: "#e23d4a",
+  color: "#fff",
+  border: "1px solid #ffb4ba",
+  borderRadius: 12,
+  padding: "12px 20px",
+  fontSize: 14,
+  fontWeight: 700,
+  minWidth: 120,
+  cursor: "pointer",
+};
+
+const DICE_BUTTON: CSSProperties = {
+  display: "flex",
+  width: 48,
+  height: 48,
+  flexShrink: 0,
+  alignItems: "center",
+  justifyContent: "center",
+  borderRadius: 12,
+  border: "1px solid #c4895a",
+  background: "#f4efe4",
+  color: "#2a1c12",
+  cursor: "pointer",
+};
+
+const LOT_PLATE = {
+  purple: ["#2c2440", "#16131f"],
+  pink: ["#3a2434", "#181216"],
+  gold: ["#3a3018", "#16140e"],
+} as const;
+
+function lotMaterial(
+  tier: "purple" | "pink" | "gold",
+  starred: boolean,
+): CSSProperties {
+  const tint = LOT_GLOW[tier];
+  const [top, bottom] = LOT_PLATE[tier];
+  return {
+    position: "relative",
+    overflow: "hidden",
+    borderRadius: 16,
+    padding: 18,
+    border: `2px solid ${tint}`,
+    background: `radial-gradient(88% 74% at 50% 102%, rgba(255,255,255,0.36), ${tint}aa 22%, rgba(255,255,255,0) 66%), linear-gradient(180deg, rgba(255,255,255,0.1), rgba(255,255,255,0) 14%), linear-gradient(180deg, ${top}, ${bottom})`,
+    boxShadow: starred
+      ? `inset 0 1px 0 rgba(255,255,255,0.4), 0 0 12px ${tint}aa, 0 0 28px ${tint}66, 0 14px 28px rgba(0,0,0,0.4)`
+      : `inset 0 1px 0 rgba(255,255,255,0.28), 0 0 10px ${tint}88, 0 0 24px ${tint}44, 0 14px 28px rgba(0,0,0,0.4)`,
+  };
+}
+
+const LOT_NAME: CSSProperties = {
+  color: "#fffaf2",
+  textShadow: "0 1px 2px rgba(0,0,0,0.95), 0 0 10px rgba(0,0,0,0.65)",
+};
+
+const LOT_COPY: CSSProperties = {
+  color: "#fff8ea",
+  fontWeight: 650,
+  textShadow: "0 1px 0 #120e08, 0 1px 3px rgba(0,0,0,0.95)",
+};
+
+const LOT_PRICE: CSSProperties = {
+  color: "#fff1c4",
+  textShadow: "0 1px 0 #1a1206, 0 2px 4px rgba(0,0,0,0.95), 0 0 12px rgba(0,0,0,0.65)",
+};
 
 function itemStatusLabel(status: AuctionItem["status"]) {
   return auctionItemStatusLabel(status);
@@ -54,7 +181,6 @@ export function AuctionRoom({
 }) {
   const router = useRouter();
   const [room, setRoom] = useState<AuctionRoomState | null>(initialRoom);
-  const [soundOn, setSoundOn] = useState(true);
   const [error, setError] = useState("");
   const [toast, setToast] = useState("");
   const [remaining, setRemaining] = useState<number | null>(
@@ -68,8 +194,15 @@ export function AuctionRoom({
   const [viewer, setViewer] = useState<AuctionItemViewerPayload | null>(null);
   const [hallFilter, setHallFilter] = useState<AuctionHallFilter>("all");
   const [starredIds, setStarredIds] = useState<number[]>([]);
+  const [danmakuOn] = useDanmakuOn();
   const [danmaku, setDanmaku] = useState<
-    Array<{ id: string; text: string; top: number; variant: "bid" | "track" }>
+    Array<{
+      id: string;
+      text: string;
+      top: number;
+      delay: number;
+      variant: "bid" | "high" | "peak";
+    }>
   >([]);
   const staticItemsKeyRef = useRef(
     (initialRoom?.items ?? []).map((item) => item.id).join(","),
@@ -77,7 +210,6 @@ export function AuctionRoom({
   const staticSessionStatusRef = useRef<string | null>(
     initialRoom?.session?.status ?? null,
   );
-  const audioCtxRef = useRef<AudioContext | null>(null);
   const lastEventIdRef = useRef(0);
   const eventsBootstrapped = useRef(false);
   const remainingActive = remaining != null;
@@ -87,55 +219,54 @@ export function AuctionRoom({
   function pushDanmaku(
     text: string,
     key: string,
-    variant: "bid" | "track",
+    variant: "bid" | "high" | "peak",
     top: number,
+    delay = 0,
   ) {
     setDanmaku((prev) => [
-      ...prev.filter((d) => d.id !== key).slice(-10),
-      { id: key, text, top, variant },
+      ...prev.filter((d) => d.id !== key).slice(-28),
+      { id: key, text, top, variant, delay },
     ]);
     window.setTimeout(() => {
       setDanmaku((prev) => prev.filter((d) => d.id !== key));
-    }, DANMAKU_MS);
+    }, DANMAKU_MS + delay * 1000);
   }
 
-  useEffect(() => {
-    const unlock = () => {
-      void unlockBidFanfare();
-    };
-    window.addEventListener("pointerdown", unlock, { once: true });
-    return () => window.removeEventListener("pointerdown", unlock);
-  }, []);
-
-  // Play fanfare + dual danmaku for everyone when a high bid lands
+  // A wave only when a bid crosses 300, 600, or 1000. Each tier has its own lines.
   useEffect(() => {
     const events = room?.recentEvents ?? [];
     if (!events.length) return;
-    const newestFirst = events;
-    const maxId = Math.max(...newestFirst.map((e) => e.id));
+    const maxId = Math.max(...events.map((e) => e.id));
     if (!eventsBootstrapped.current) {
       eventsBootstrapped.current = true;
       lastEventIdRef.current = maxId;
       return;
     }
-    const fresh = newestFirst
+    const fresh = events
       .filter((e) => e.id > lastEventIdRef.current)
       .sort((a, b) => a.id - b.id);
     lastEventIdRef.current = maxId;
+    if (!danmakuOn) return;
     for (const ev of fresh) {
       const tier = parseFanfareKind(ev.kind);
       if (!tier) continue;
-      const lane = 12 + Math.floor(Math.random() * 28);
-      pushDanmaku(ev.message, `bid-${ev.id}`, "bid", lane);
-      pushDanmaku(
-        buildNowPlayingDanmaku(tier),
-        `track-${ev.id}`,
-        "track",
-        Math.min(70, lane + 18),
-      );
-      if (soundOn) void playBidFanfare(tier);
+      const variant = tier === 1000 ? "peak" : tier === 600 ? "high" : "bid";
+      const lines = [ev.message, ...BID_BURST[tier]];
+      lines.forEach((text, index) => {
+        pushDanmaku(
+          text,
+          `wave-${ev.id}-${index}`,
+          variant,
+          6 + ((index * 11) % 84),
+          index * 0.22,
+        );
+      });
     }
-  }, [room?.recentEvents, soundOn]);
+  }, [room?.recentEvents, danmakuOn]);
+
+  useEffect(() => {
+    if (!danmakuOn) setDanmaku([]);
+  }, [danmakuOn]);
 
   useEffect(() => {
     let alive = true;
@@ -261,26 +392,6 @@ export function AuctionRoom({
     return String(min);
   }
 
-  function playBidSound() {
-    if (!soundOn) return;
-    try {
-      const ctx =
-        audioCtxRef.current ??
-        new AudioContext();
-      audioCtxRef.current = ctx;
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.frequency.value = 880;
-      gain.gain.value = 0.04 * getSoundVolume();
-      osc.start();
-      osc.stop(ctx.currentTime + 0.08);
-    } catch {
-      /* ignore */
-    }
-  }
-
   async function placeBid(itemId: number) {
     setError("");
     setBiddingId(itemId);
@@ -370,8 +481,6 @@ export function AuctionRoom({
       setToast(
         data.bid?.amount != null ? `你出价 ¥${data.bid.amount}` : "出价成功",
       );
-      // Tiny beep only for normal bids; high tiers use fanfare via event sync
-      if (!(data.bid?.amount > 300)) playBidSound();
       window.setTimeout(() => setToast(""), 1600);
     } finally {
       setBiddingId(null);
@@ -465,7 +574,7 @@ export function AuctionRoom({
           </div>
         </header>
 
-        <section className="relative z-10 mb-4 rounded-2xl border border-[var(--border-soft)] bg-[rgba(18,22,34,0.92)] p-4">
+        <section className="auction-lot auction-lot-quiet relative z-10 mb-4">
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-baseline gap-2">
               <h2 className="text-sm font-medium">动态</h2>
@@ -478,17 +587,7 @@ export function AuctionRoom({
                   <strong>{formatCountdown(remaining)}</strong>
                 </span>
               )}
-              <label className="flex items-center gap-1.5 text-xs text-[var(--text-muted)]">
-                <input
-                  type="checkbox"
-                  checked={soundOn}
-                  onChange={(e) => {
-                    setSoundOn(e.target.checked);
-                    if (e.target.checked) void unlockBidFanfare();
-                  }}
-                />
-                出价音效
-              </label>
+              <DanmakuToggle className="btn-ghost px-2.5 py-1 text-xs" />
             </div>
           </div>
           <ul className="max-h-56 space-y-1.5 overflow-y-auto overscroll-contain pr-1 text-sm text-[var(--text-muted)] sm:max-h-72">
@@ -533,24 +632,13 @@ export function AuctionRoom({
                 ] as const
               ).map(([id, label]) => {
                 const on = hallFilter === id;
-                const tone =
-                  id === "purple"
-                    ? "border-[#c084fc] text-[#c084fc]"
-                    : id === "pink"
-                      ? "border-[#f9a8d4] text-[#f9a8d4]"
-                      : id === "gold" || id === "star"
-                        ? "border-[var(--accent-gold)] text-[var(--accent-gold)]"
-                        : "border-white/80 text-white";
                 return (
                   <button
                     key={id}
                     type="button"
                     aria-pressed={on}
-                    className={`rounded-full border px-3 py-1 text-sm ${
-                      on
-                        ? `${tone} bg-white/10`
-                        : "border-[var(--border-soft)] text-[var(--text-muted)]"
-                    }`}
+                    className={`auction-chip${on ? " is-on" : ""}`}
+                    style={chipStyle(on)}
                     onClick={() => setHallFilter(id)}
                   >
                     {id === "star" ? (
@@ -572,7 +660,7 @@ export function AuctionRoom({
             </div>
           )}
           {waiting && (
-            <div className="rounded-2xl border border-[var(--border-soft)] bg-[rgba(18,22,34,0.95)] px-4 py-4">
+            <div className="auction-lot auction-lot-quiet px-4 py-4">
               <p className="text-lg font-medium">下一场尚未开拍</p>
               <p className="mt-1 text-sm text-[var(--text-muted)]">
                 {session?.scheduledStart
@@ -589,13 +677,13 @@ export function AuctionRoom({
           )}
 
           {live && activeItems.length === 0 && (
-            <div className="rounded-2xl border border-[var(--border-soft)] bg-[rgba(18,22,34,0.95)] py-10 text-center text-[var(--text-muted)]">
+            <div className="auction-lot auction-lot-quiet py-10 text-center text-[var(--text-muted)]">
               本场暂无竞拍中的拍品
             </div>
           )}
 
           {boardItems.length > 0 && visibleItems.length === 0 && (
-            <div className="rounded-2xl border border-[var(--border-soft)] bg-[rgba(18,22,34,0.95)] py-8 text-center text-sm text-[var(--text-muted)]">
+            <div className="auction-lot auction-lot-quiet py-8 text-center text-sm text-[var(--text-muted)]">
               {hallFilter === "star"
                 ? "还没有收藏。点拍品旁边的星，会排到最上面"
                 : hallFilter === "purple"
@@ -612,6 +700,12 @@ export function AuctionRoom({
               const isMine =
                 member != null && item.leadingBidderId === member.id;
               const starred = starredSet.has(item.id);
+              const lotTier =
+                item.quality === "gold"
+                  ? "gold"
+                  : item.quality === "pink" || item.quality === "special_pink"
+                    ? "pink"
+                    : "purple";
               const capRoll =
                 item.status === "rolling" &&
                 item.priceCap != null &&
@@ -630,6 +724,7 @@ export function AuctionRoom({
                       : "掷 1–100 点"
                   }
                   className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-[#c4895a] bg-[#f4efe4] text-[#2a1c12] disabled:opacity-60"
+                  style={DICE_BUTTON}
                   disabled={
                     pinkBusy === item.id || item.myRollPoints != null
                   }
@@ -653,13 +748,11 @@ export function AuctionRoom({
               return (
                 <article
                   key={item.id}
-                  className={`rounded-2xl border bg-[rgba(18,22,34,0.95)] p-4 ${
-                    starred
-                      ? "border-[var(--accent-gold)]"
-                      : "border-[var(--border-soft)]"
-                  }`}
+                  data-lot-frame={lotTier}
+                  className={`auction-lot auction-lot-${lotTier}${starred ? " is-starred" : ""}`}
+                  style={lotMaterial(lotTier, starred)}
                 >
-                  <div className="flex flex-col gap-4 sm:flex-row">
+                  <div className="auction-lot-body flex flex-col gap-4 sm:flex-row">
                     <AuctionItemThumb
                       itemId={item.id}
                       imageData={item.imageData}
@@ -681,7 +774,10 @@ export function AuctionRoom({
                     <div className="min-w-0 flex-1">
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0 flex-1">
-                          <h3 className="flex items-center gap-2 text-lg font-bold">
+                          <h3
+                            className="flex items-center gap-2 text-lg font-bold"
+                            style={LOT_NAME}
+                          >
                             <span
                               className="inline-block h-2.5 w-2.5 shrink-0 rounded-full"
                               style={{ background: q.color }}
@@ -689,7 +785,7 @@ export function AuctionRoom({
                             <span className="min-w-0 truncate">{item.name}</span>
                             <AllianceTag alliance={item.alliance} />
                           </h3>
-                          <p className="mt-1 text-xs text-[var(--text-muted)]">
+                          <p className="mt-1 text-xs font-medium" style={LOT_COPY}>
                             {isPinkAuction(item.quality)
                               ? `特殊粉色限价 ¥${item.bidMin ?? item.startPrice}～¥${item.bidMax ?? "-"} · 全员可出价`
                               : `${q.label} · 起拍 ¥${item.startPrice} · 加价 ¥${item.bidIncrement}${
@@ -700,9 +796,10 @@ export function AuctionRoom({
                           </p>
                           <ItemPriceStatsLine
                             stats={item.priceStats}
-                            className="mt-1"
+                            className="mt-1 font-medium"
+                            style={LOT_COPY}
                           />
-                          <p className="mt-1 text-xs text-[var(--text-muted)]">
+                          <p className="mt-1 text-xs font-medium" style={LOT_COPY}>
                             {isPinkAuction(item.quality) ? "参与者：" : "分红人员："}
                             {item.dividendMemberNames.length > 0
                               ? item.dividendMemberNames.join("、")
@@ -716,11 +813,8 @@ export function AuctionRoom({
                               aria-pressed={starred}
                               aria-label={starred ? "取消收藏" : "收藏"}
                               title={starred ? "取消收藏" : "收藏并置顶"}
-                              className={`flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-semibold ${
-                                starred
-                                  ? "border-[var(--accent-gold)] bg-[rgba(232,168,74,0.18)] text-[var(--accent-gold)]"
-                                  : "border-[var(--accent-gold)] text-[var(--accent-gold)]"
-                              }`}
+                              className="auction-star"
+                              style={metalButton(starred)}
                               onClick={() => toggleStar(item.id)}
                             >
                               <StarIcon filled={starred} className="h-5 w-5" />
@@ -743,11 +837,11 @@ export function AuctionRoom({
                           )}
                         </div>
                       </div>
-                      <p className="mt-3 text-2xl font-bold text-[var(--accent-gold)]">
+                      <p className="mt-3 text-2xl font-bold" style={LOT_PRICE}>
                         ¥{item.currentPrice}
                       </p>
                       {!isPinkAuction(item.quality) && (
-                        <p className="mt-1 text-sm text-[var(--text-muted)]">
+                        <p className="mt-1 text-sm font-medium" style={LOT_COPY}>
                           {item.leadingBidderName ? (
                             <>
                               当前出价：
@@ -786,7 +880,7 @@ export function AuctionRoom({
                           </ul>
                         )}
                       {waiting && (
-                        <p className="mt-3 text-sm text-[var(--text-muted)]">
+                        <p className="mt-3 text-sm font-medium" style={LOT_COPY}>
                           开拍后可出价
                         </p>
                       )}
@@ -824,6 +918,7 @@ export function AuctionRoom({
                             <button
                               type="button"
                               className="rounded-xl bg-[#e23d4a] px-5 py-3 text-sm font-semibold sm:min-w-[120px] disabled:opacity-50"
+                              style={BID_BUTTON}
                               disabled={biddingId === item.id}
                               onClick={() => placeBid(item.id)}
                             >
@@ -868,6 +963,14 @@ export function AuctionRoom({
                                         ? "bg-[#2a3350] text-white"
                                         : "btn-ghost"
                                     }`}
+                                    style={{
+                                      border: "1px solid #9aa3b5",
+                                      borderRadius: 12,
+                                      padding: "8px 12px",
+                                      background: mine ? "#2a3350" : "#232a3a",
+                                      color: "#f3f4f8",
+                                      cursor: "pointer",
+                                    }}
                                     disabled={pinkBusy === item.id}
                                     onClick={() =>
                                       votePink(item.id, bid.memberId)
@@ -934,6 +1037,7 @@ export function AuctionRoom({
                             <button
                               type="button"
                               className="rounded-xl bg-[#e23d4a] px-5 py-3 text-sm font-semibold disabled:opacity-50"
+                              style={BID_BUTTON}
                               disabled={pinkBusy === item.id}
                               onClick={() => rollPink(item.id)}
                             >
@@ -986,16 +1090,22 @@ export function AuctionRoom({
           </div>
         )}
 
-        <div className="pointer-events-none fixed inset-x-0 top-14 z-[60] h-56 overflow-hidden">
+        <div className="pointer-events-none fixed inset-0 z-[60] overflow-hidden">
           {danmaku.map((d) => (
             <div
               key={d.id}
               className={`auction-danmaku absolute whitespace-nowrap rounded-full border px-4 py-2 font-bold shadow-lg ${
-                d.variant === "track"
-                  ? "border-[rgba(123,108,255,0.45)] bg-[rgba(30,24,55,0.88)] text-[var(--accent-violet)]"
-                  : "border-[rgba(232,168,74,0.45)] bg-[rgba(28,22,12,0.88)] text-[var(--accent-gold)]"
+                d.variant === "peak"
+                  ? "border-[#ffb4b4] bg-[#3a1218] text-[#ffe1e1]"
+                  : d.variant === "high"
+                    ? "border-[#d6b4ff] bg-[#241838] text-[#f3e8ff]"
+                    : "border-[#e3c56a] bg-[#241c10] text-[#ffe7a8]"
               }`}
-              style={{ top: `${d.top}%` }}
+              style={{
+                top: `${d.top}%`,
+                transform: "translateX(105vw)",
+                animationDelay: `${d.delay}s`,
+              }}
             >
               {d.text}
             </div>

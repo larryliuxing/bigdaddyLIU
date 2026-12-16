@@ -3534,20 +3534,30 @@ export function placeBid(input: {
     `${member.name} 出价 ¥${input.amount}（${item.name}）`,
   );
 
-  // High-bid fanfare for the whole room (highest matching tier only)
-  if (input.amount > 1000) {
+  // One wave when the price first crosses 300, 600, or 1000.
+  // A later bid that stays in the same band does not fire again.
+  const previousPrice = item.currentPrice;
+  const crossed =
+    input.amount > 1000 && previousPrice <= 1000
+      ? 1000
+      : input.amount > 600 && previousPrice <= 600
+        ? 600
+        : input.amount > 300 && previousPrice <= 300
+          ? 300
+          : null;
+  if (crossed === 1000) {
     addEvent(
       input.sessionId,
       "bid_fanfare_1000",
       `大哥${member.name}牛逼！这件上品灵器非你莫属！`,
     );
-  } else if (input.amount > 600) {
+  } else if (crossed === 600) {
     addEvent(
       input.sessionId,
       "bid_fanfare_600",
       `${member.name}豪掷：¥${input.amount}，还有谁！`,
     );
-  } else if (input.amount > 300) {
+  } else if (crossed === 300) {
     addEvent(
       input.sessionId,
       "bid_fanfare_300",
