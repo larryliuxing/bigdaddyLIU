@@ -99,7 +99,7 @@ select {
   z-index: 1;
 }
 
-.auction-lot-fx {
+.lot-fx {
   position: absolute;
   inset: 0;
   z-index: 0;
@@ -108,49 +108,52 @@ select {
   pointer-events: none;
 }
 
-.auction-lot-fx > span:not(.auction-lot-scan) {
+.lot-glow {
   position: absolute;
-  width: 46%;
-  height: 58%;
+  left: 6%;
+  right: 6%;
+  bottom: -18%;
+  height: 78%;
   border-radius: 999px;
-  background: radial-gradient(circle, var(--lot-fx) 0%, transparent 68%);
-  filter: blur(22px);
-  opacity: 0.55;
-  animation: auction-drift 8.5s ease-in-out infinite;
+  background: radial-gradient(ellipse at center, var(--lot-glow) 0%, #0000 68%);
+  opacity: 0.72;
+  filter: blur(4px);
 }
 
-.auction-lot-fx > span:nth-child(1) {
-  left: -12%;
-  bottom: -28%;
+.lot-orb {
+  position: absolute;
+  width: 34%;
+  height: 46%;
+  border-radius: 999px;
+  background: radial-gradient(circle, #fff 0%, var(--lot-glow) 28%, #0000 70%);
+  filter: blur(2px);
+  opacity: 0.9;
+  animation: lot-rise 4.6s ease-in-out infinite;
 }
 
-.auction-lot-fx > span:nth-child(2) {
-  right: -14%;
+.lot-orb-a {
+  left: 8%;
+}
+
+.lot-orb-b {
+  left: 52%;
+  width: 28%;
+  animation-duration: 5.4s;
+  animation-delay: -2.4s;
+}
+
+.lot-sheen {
+  position: absolute;
   top: -30%;
-  width: 38%;
-  animation-duration: 11s;
-  animation-delay: -3.5s;
+  left: 0;
+  width: 24%;
+  height: 160%;
+  background: linear-gradient(90deg, #0000, #ffffffd0, var(--lot-glow), #0000);
+  animation: lot-sheen 3.8s ease-in-out infinite;
 }
 
-.auction-lot-fx > span:nth-child(3) {
-  left: 28%;
-  bottom: -36%;
-  width: 30%;
-  animation-duration: 9.5s;
-  animation-delay: -6s;
-}
-
-.auction-lot-scan {
-  position: absolute;
-  left: -30%;
-  bottom: 22%;
-  width: 36%;
-  height: 3px;
-  border-radius: 999px;
-  background: linear-gradient(90deg, transparent, white, var(--lot-fx), transparent);
-  box-shadow: 0 0 12px var(--lot-fx);
-  opacity: 0;
-  animation: auction-scan 7s ease-in-out infinite;
+[data-lot-frame] {
+  animation: lot-breathe 2.8s ease-in-out infinite;
 }
 
 .auction-lot-purple {
@@ -231,35 +234,61 @@ select {
   color: #2a1c08;
 }
 
-@keyframes auction-drift {
-  0%,
-  100% {
-    transform: translateY(10%) scale(0.92);
-    opacity: 0.4;
+@keyframes lot-rise {
+  0% {
+    transform: translateY(70%);
+    opacity: 0.2;
   }
-  50% {
-    transform: translateY(-16%) scale(1.06);
+  18% {
+    opacity: 0.95;
+  }
+  72% {
     opacity: 0.8;
+  }
+  100% {
+    transform: translateY(-125%);
+    opacity: 0;
   }
 }
 
-@keyframes auction-scan {
+@keyframes lot-sheen {
   0% {
-    transform: translateX(0);
+    transform: translateX(-160%) skewX(-16deg);
     opacity: 0;
   }
-  18% {
-    opacity: 0.85;
+  16% {
+    opacity: 0.8;
+  }
+  46% {
+    transform: translateX(430%) skewX(-16deg);
+    opacity: 0;
   }
   100% {
-    transform: translateX(360%);
+    transform: translateX(430%) skewX(-16deg);
     opacity: 0;
+  }
+}
+
+@keyframes lot-breathe {
+  0%,
+  100% {
+    box-shadow:
+      inset 0 1px #ffffff38,
+      0 0 0 1px #00000080,
+      0 0 12px var(--lot-glow);
+  }
+  50% {
+    box-shadow:
+      inset 0 1px #ffffff66,
+      0 0 0 1px #00000080,
+      0 0 28px var(--lot-glow);
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .auction-lot-fx > span:not(.auction-lot-scan),
-  .auction-lot-scan {
+  .lot-orb,
+  .lot-sheen,
+  [data-lot-frame] {
     animation: none;
   }
 }

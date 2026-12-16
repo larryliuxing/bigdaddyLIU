@@ -27,8 +27,8 @@ import { ITEM_LAST_MINUTE_MS } from "@/lib/auction/itemClock";
 import { anonymousBidderLabel } from "@/lib/auction/bidderPrivacy";
 import { isPinkAuction } from "@/lib/auction/pink";
 import {
-  buildNowPlayingDanmaku,
   parseFanfareKind,
+  type BidFanfareTier,
 } from "@/lib/auction/bidFanfare";
 import { mergeAuctionRoom } from "@/lib/auction/mergeRoom";
 import {
@@ -38,49 +38,57 @@ import {
   type AuctionHallFilter,
 } from "@/lib/auction/hallFilter";
 
-const HALL_LINES = [
-  "这件紫的，谁还看着",
-  "金色先别眨眼",
-  "起拍这个价，能坐住",
-  "分红名单挺长",
-  "最后一分钟才见真章",
-  "先点个星，免得滑走",
-  "粉色这件看着能打",
-  "自己人的场，别倒爷",
-  "加价幅度不小",
-  "同名以前卖得更高",
-  "装备图一亮我就坐直了",
-  "一盟的件，二盟也看着",
-  "限价那件，骰子备好",
-  "开拍前把心仪的星点上",
-  "还在起拍，别急着梭",
-  "有人在蹲金色",
-  "这名字我眼熟",
-  "本场一起拍，别看串了",
-  "星标的会排到最上面",
-  "待开拍的先看看成色",
-  "后面还有件，别一次打光",
-  "这件我上次错过了",
-  "大厅里先刷个到",
-  "价格还早，能慢慢看",
-  "别只盯着动态",
-  "手快的人已经在数加价了",
-  "这成色，值得留一下",
-  "开场先观望也行",
-];
+const BID_BURST: Record<BidFanfareTier, string[]> = {
+  300: [
+    "三百了",
+    "有人认真看上这件了",
+    "这价，坐直了",
+    "开胃的一手",
+    "后面还会有人加",
+    "大厅里都看见了",
+    "这件开始有价了",
+  ],
+  600: [
+    "六百了，还有谁",
+    "这件抢起来了",
+    "手别松",
+    "再往上就过千",
+    "场子热了",
+    "这成色，配这个价",
+    "跟还是看着，自己选",
+  ],
+  1000: [
+    "过千了",
+    "这一下，全场都看见了",
+    "上千的手笔",
+    "这件要定了",
+    "还有人跟吗",
+    "价到这儿，不是随便看看",
+    "要么跟上，要么看着他拿",
+  ],
+};
+
+const LOT_GLOW = {
+  purple: "#c084fc",
+  pink: "#f9a8d4",
+  gold: "#e3c56a",
+} as const;
 
 const LOT_FRAME: Record<"purple" | "pink" | "gold", CSSProperties> = {
   purple: {
     border: "2px solid #c084fc",
-    background: "linear-gradient(#322848, #1a1524)",
+    background:
+      "radial-gradient(80% 70% at 50% 115%, #c084fccc, #0000 58%), linear-gradient(#322848, #1a1524)",
   },
   pink: {
     border: "2px solid #f9a8d4",
-    background: "linear-gradient(#4a2840, #1c1218)",
+    background:
+      "radial-gradient(80% 70% at 50% 115%, #f9a8d4cc, #0000 58%), linear-gradient(#4a2840, #1c1218)",
   },
   gold: {
     border: "2px solid #e3c56a",
-    background: "linear-gradient(#4a3814, #1c160c)",
+    background:
+      "radial-gradient(80% 70% at 50% 115%, #e3c56acc, #0000 58%), linear-gradient(#4a3814, #1c160c)",
   },
 };
 
@@ -111,9 +119,14 @@ export function AuctionRoom({
   const [hallFilter, setHallFilter] = useState<AuctionHallFilter>("all");
   const [starredIds, setStarredIds] = useState<number[]>([]);
   const [danmaku, setDanmaku] = useState<
-    Array<{ id: string; text: string; top: number; variant: "bid" | "track" }>
+    Array<{
+      id: string;
+      text: string;
+      top: number;
+      delay: number;
+      variant: "bid" | "high" | "peak";
+    }>
   >([]);
-  const lastHallLine = useRef(-1);
   const staticItemsKeyRef = useRef(
     (initialRoom?.items ?? []).map((item) => item.id).join(","),
   );
@@ -129,69 +142,47 @@ export function AuctionRoom({
   function pushDanmaku(
     text: string,
     key: string,
-    variant: "bid" | "track",
+    variant: "bid" | "high" | "peak",
     top: number,
+    delay = 0,
   ) {
     setDanmaku((prev) => [
-      ...prev.filter((d) => d.id !== key).slice(-36),
-      { id: key, text, top, variant },
+      ...prev.filter((d) => d.id !== key).slice(-28),
+      { id: key, text, top, variant, delay },
     ]);
     window.setTimeout(() => {
       setDanmaku((prev) => prev.filter((d) => d.id !== key));
-    }, DANMAKU_MS);
+    }, DANMAKU_MS + delay * 1000);
   }
 
-  useEffect(() => {
-    let seq = 0;
-    const spawn = () => {
-      let index = Math.floor(Math.random() * HALL_LINES.length);
-      if (index === lastHallLine.current) {
-        index = (index + 1) % HALL_LINES.length;
-      }
-      lastHallLine.current = index;
-      pushDanmaku(
-        HALL_LINES[index],
-        `hall-${seq++}-${index}`,
-        index % 2 === 0 ? "bid" : "track",
-        4 + Math.random() * 88,
-      );
-    };
-    const timers = Array.from({ length: 8 }, (_, i) =>
-      window.setTimeout(spawn, i * 160),
-    );
-    const interval = window.setInterval(spawn, 520);
-    return () => {
-      timers.forEach((timer) => window.clearTimeout(timer));
-      window.clearInterval(interval);
-    };
-  }, []);
-
-  // High bids still fly across the hall. The bid sound toggle is gone.
+  // A wave only when a bid crosses 300, 600, or 1000. Each tier has its own lines.
   useEffect(() => {
     const events = room?.recentEvents ?? [];
     if (!events.length) return;
-    const newestFirst = events;
-    const maxId = Math.max(...newestFirst.map((e) => e.id));
+    const maxId = Math.max(...events.map((e) => e.id));
     if (!eventsBootstrapped.current) {
       eventsBootstrapped.current = true;
       lastEventIdRef.current = maxId;
       return;
     }
-    const fresh = newestFirst
+    const fresh = events
       .filter((e) => e.id > lastEventIdRef.current)
       .sort((a, b) => a.id - b.id);
     lastEventIdRef.current = maxId;
     for (const ev of fresh) {
       const tier = parseFanfareKind(ev.kind);
       if (!tier) continue;
-      const lane = 12 + Math.floor(Math.random() * 28);
-      pushDanmaku(ev.message, `bid-${ev.id}`, "bid", lane);
-      pushDanmaku(
-        buildNowPlayingDanmaku(tier),
-        `track-${ev.id}`,
-        "track",
-        Math.min(70, lane + 18),
-      );
+      const variant = tier === 1000 ? "peak" : tier === 600 ? "high" : "bid";
+      const lines = [ev.message, ...BID_BURST[tier]];
+      lines.forEach((text, index) => {
+        pushDanmaku(
+          text,
+          `wave-${ev.id}-${index}`,
+          variant,
+          6 + ((index * 11) % 84),
+          index * 0.22,
+        );
+      });
     }
   }, [room?.recentEvents]);
 
@@ -460,6 +451,35 @@ export function AuctionRoom({
 
   return (
     <div className="app-shell">
+      <style>{`
+        @keyframes lot-rise {
+          0% { transform: translateY(70%); opacity: 0.2; }
+          18% { opacity: 0.95; }
+          72% { opacity: 0.8; }
+          100% { transform: translateY(-125%); opacity: 0; }
+        }
+        @keyframes lot-sheen {
+          0% { transform: translateX(-160%) skewX(-16deg); opacity: 0; }
+          16% { opacity: 0.8; }
+          46% { transform: translateX(430%) skewX(-16deg); opacity: 0; }
+          100% { transform: translateX(430%) skewX(-16deg); opacity: 0; }
+        }
+        @keyframes lot-breathe {
+          0%, 100% {
+            box-shadow: inset 0 1px #ffffff38, 0 0 0 1px #00000080, 0 0 12px var(--lot-glow);
+          }
+          50% {
+            box-shadow: inset 0 1px #ffffff66, 0 0 0 1px #00000080, 0 0 28px var(--lot-glow);
+          }
+        }
+        .lot-fx { position: absolute; inset: 0; z-index: 0; overflow: hidden; border-radius: inherit; pointer-events: none; }
+        .lot-glow { position: absolute; left: 6%; right: 6%; bottom: -18%; height: 78%; border-radius: 999px; background: radial-gradient(ellipse at center, var(--lot-glow) 0%, #0000 68%); opacity: 0.72; filter: blur(4px); }
+        .lot-orb { position: absolute; width: 34%; height: 46%; border-radius: 999px; background: radial-gradient(circle, #fff 0%, var(--lot-glow) 28%, #0000 70%); filter: blur(2px); opacity: 0.9; animation: lot-rise 4.6s ease-in-out infinite; }
+        .lot-orb-a { left: 8%; }
+        .lot-orb-b { left: 52%; width: 28%; animation-duration: 5.4s; animation-delay: -2.4s; }
+        .lot-sheen { position: absolute; top: -30%; left: 0; width: 24%; height: 160%; background: linear-gradient(90deg, #0000, #ffffffd0, var(--lot-glow), #0000); animation: lot-sheen 3.8s ease-in-out infinite; }
+        [data-lot-frame] { animation: lot-breathe 2.8s ease-in-out infinite; }
+      `}</style>
       <div className="auction-frame">
         <div className="grid-bg" />
 
@@ -676,19 +696,18 @@ export function AuctionRoom({
                   className={`auction-lot auction-lot-${lotTier}${starred ? " is-starred" : ""}`}
                   style={{
                     ...LOT_FRAME[lotTier],
+                    ["--lot-glow" as string]: LOT_GLOW[lotTier],
                     borderRadius: 14,
                     padding: 16,
                     position: "relative",
                     overflow: "hidden",
-                    boxShadow:
-                      "inset 0 1px #ffffff38, 0 0 0 1px #00000080, 0 8px 14px #00000052",
                   }}
                 >
-                  <span className="auction-lot-fx" aria-hidden>
-                    <span />
-                    <span />
-                    <span />
-                    <span className="auction-lot-scan" />
+                  <span className="lot-fx" aria-hidden>
+                    <span className="lot-glow" />
+                    <span className="lot-orb lot-orb-a" />
+                    <span className="lot-orb lot-orb-b" />
+                    <span className="lot-sheen" />
                   </span>
                   <div className="auction-lot-body flex flex-col gap-4 sm:flex-row">
                     <AuctionItemThumb
@@ -1035,11 +1054,17 @@ export function AuctionRoom({
             <div
               key={d.id}
               className={`auction-danmaku absolute whitespace-nowrap rounded-full border px-4 py-2 font-bold shadow-lg ${
-                d.variant === "track"
-                  ? "border-[rgba(123,108,255,0.45)] bg-[rgba(30,24,55,0.88)] text-[var(--accent-violet)]"
-                  : "border-[rgba(232,168,74,0.45)] bg-[rgba(28,22,12,0.88)] text-[var(--accent-gold)]"
+                d.variant === "peak"
+                  ? "border-[#ffb4b4] bg-[#3a1218] text-[#ffe1e1]"
+                  : d.variant === "high"
+                    ? "border-[#d6b4ff] bg-[#241838] text-[#f3e8ff]"
+                    : "border-[#e3c56a] bg-[#241c10] text-[#ffe7a8]"
               }`}
-              style={{ top: `${d.top}%` }}
+              style={{
+                top: `${d.top}%`,
+                transform: "translateX(105vw)",
+                animationDelay: `${d.delay}s`,
+              }}
             >
               {d.text}
             </div>
