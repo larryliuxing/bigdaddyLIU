@@ -79,14 +79,23 @@ async function main() {
       "2026-10-05T08:00:00.000Z",
     );
 
+    assert.throws(() =>
+      db.addGuildFundEntry({
+        amount: 200000,
+        transferredAt: "2026-10-06T07:30:00.000Z",
+        createdBy: "admin",
+      }),
+    );
     const saved = db.addGuildFundEntry({
       amount: 200000,
       transferredAt: "2026-10-06T07:30:00.000Z",
       createdBy: "admin",
+      purpose: "某人转入",
     });
     assert.equal(saved.amount, 1_000_000);
     assert.equal(saved.entries.length, 2);
     assert.equal(saved.entries[0].amount, 200000);
+    assert.equal(saved.entries[0].purpose, "某人转入");
     assert.equal(saved.entries[1].amount, 800000);
 
     const removed = db.deleteGuildFundEntry(saved.entries[0].id, {
@@ -111,11 +120,21 @@ async function main() {
       id: removed.entries[0].id,
       amount: 900000,
       transferredAt: "2026-10-05T09:00:00.000Z",
+      purpose: "以前公示的余额",
     });
     assert.ok(adjusted);
     assert.equal(adjusted.amount, 900000);
     assert.equal(adjusted.entries[0].transferredAt, "2026-10-05T09:00:00.000Z");
+    assert.equal(adjusted.entries[0].purpose, "以前公示的余额");
     assert.equal(adjusted.deletions.length, 1);
+    assert.throws(() =>
+      db.updateGuildFundEntry({
+        id: removed.entries[0].id,
+        amount: 900000,
+        transferredAt: "2026-10-05T09:00:00.000Z",
+        purpose: "  ",
+      }),
+    );
 
     assert.throws(() =>
       db.addGuildFundEntry({

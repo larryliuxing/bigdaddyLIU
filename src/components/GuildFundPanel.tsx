@@ -59,8 +59,12 @@ export function GuildFundPanel({
       setError(kind === "out" ? "请填写这次转出的时间" : "请填写这次转入的时间");
       return;
     }
-    if (kind === "out" && !purposeInput.trim()) {
-      setError("转出必须填写用途，全体成员都会看到");
+    if (!purposeInput.trim()) {
+      setError(
+        kind === "out"
+          ? "转出必须填写用途，全体成员都会看到"
+          : "请填写这笔钱是哪来的，全体成员都会看到",
+      );
       return;
     }
     setSaving(true);
@@ -72,7 +76,7 @@ export function GuildFundPanel({
           kind,
           amount: amountInput,
           transferredAt,
-          purpose: kind === "out" ? purposeInput : null,
+          purpose: purposeInput,
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -110,8 +114,12 @@ export function GuildFundPanel({
       setError(editingKind === "out" ? "请填写这次转出的时间" : "请填写这次转入的时间");
       return;
     }
-    if (editingKind === "out" && !editPurpose.trim()) {
-      setError("转出必须填写用途，全体成员都会看到");
+    if (!editPurpose.trim()) {
+      setError(
+        editingKind === "out"
+          ? "转出必须填写用途，全体成员都会看到"
+          : "请填写这笔钱是哪来的，全体成员都会看到",
+      );
       return;
     }
     setError("");
@@ -125,7 +133,7 @@ export function GuildFundPanel({
           id,
           amount: editAmount,
           transferredAt,
-          purpose: editingKind === "out" ? editPurpose : null,
+          purpose: editPurpose,
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -204,8 +212,8 @@ export function GuildFundPanel({
         <h1 className="mt-1 text-2xl font-bold">战盟基金</h1>
         <p className="mt-1.5 text-sm text-[var(--text-muted)]">
           {isAdmin
-            ? "转入记下时间和金额。转出每一笔都必须填写用途。余额是转入减去转出，全体成员可见。"
-            : "余额、转入、转出用途和删除记录都对全体成员公示。"}
+            ? "转入记下时间、金额和来源。转出每一笔都必须填写用途。余额是转入减去转出，全体成员可见。"
+            : "余额、转入来源、转出用途和删除记录都对全体成员公示。"}
         </p>
 
         <section className="mt-8 rounded-2xl border border-[var(--border-soft)] bg-[rgba(18,22,34,0.95)] px-5 py-8 text-center">
@@ -282,20 +290,24 @@ export function GuildFundPanel({
                 required
               />
             </label>
-            {kind === "out" ? (
-              <label className="block space-y-1">
-                <span className="text-xs text-[var(--text-muted)]">用途</span>
-                <input
-                  className="field"
-                  placeholder="这笔钱用来做什么，全体成员可见"
-                  value={purposeInput}
-                  onChange={(e) => setPurposeInput(e.target.value)}
-                  maxLength={80}
-                  autoComplete="off"
-                  required
-                />
-              </label>
-            ) : null}
+            <label className="block space-y-1">
+              <span className="text-xs text-[var(--text-muted)]">
+                {kind === "out" ? "用途" : "来源"}
+              </span>
+              <input
+                className="field"
+                placeholder={
+                  kind === "out"
+                    ? "这笔钱用来做什么，全体成员可见"
+                    : "这笔钱从哪来，例如某人转入、活动结余"
+                }
+                value={purposeInput}
+                onChange={(e) => setPurposeInput(e.target.value)}
+                maxLength={80}
+                autoComplete="off"
+                required
+              />
+            </label>
             <button type="submit" className="btn-primary" disabled={saving}>
               {saving ? "记入中…" : kind === "out" ? "记入转出" : "记入转入"}
             </button>
@@ -315,7 +327,7 @@ export function GuildFundPanel({
           </div>
           {entries.length === 0 ? (
             <p className="px-4 py-6 text-sm text-[var(--text-muted)]">
-              还没有记录。管理员记入后，这里会列出每次什么时间存了多少。
+              还没有记录。管理员记入后，这里会列出每次什么时间存了多少、从哪来。
             </p>
           ) : (
             <ul className="divide-y divide-[var(--border-soft)]">
@@ -347,15 +359,17 @@ export function GuildFundPanel({
                           onChange={(e) => setEditAmount(e.target.value)}
                           maxLength={24}
                         />
-                        {editingKind === "out" ? (
-                          <input
-                            className="field"
-                            placeholder="用途，全体成员可见"
-                            value={editPurpose}
-                            onChange={(e) => setEditPurpose(e.target.value)}
-                            maxLength={80}
-                          />
-                        ) : null}
+                        <input
+                          className="field"
+                          placeholder={
+                            editingKind === "out"
+                              ? "用途，全体成员可见"
+                              : "来源，这笔钱从哪来，全体成员可见"
+                          }
+                          value={editPurpose}
+                          onChange={(e) => setEditPurpose(e.target.value)}
+                          maxLength={80}
+                        />
                         <div className="flex gap-3 text-xs">
                           <button
                             type="button"
@@ -382,7 +396,7 @@ export function GuildFundPanel({
                           </span>
                           {entry.purpose ? (
                             <span className="mt-0.5 block text-xs">
-                              {entry.purpose}
+                              来源：{entry.purpose}
                             </span>
                           ) : null}
                         </span>
@@ -604,7 +618,9 @@ export function GuildFundPanel({
                         {formatFundUpdatedAt(entry.transferredAt)}
                       </p>
                       {entry.purpose ? (
-                        <p className="mt-1 text-xs">用途：{entry.purpose}</p>
+                        <p className="mt-1 text-xs">
+                          {entry.kind === "out" ? "用途" : "来源"}：{entry.purpose}
+                        </p>
                       ) : null}
                     </div>
                     <span className="shrink-0 font-semibold tabular-nums text-[var(--text-muted)] line-through">
