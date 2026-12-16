@@ -14,6 +14,7 @@ import {
   namesFromOcrResult,
   parseParticipantRowName,
   participantNameInkCut,
+  nameColumnStripOffsets,
   scalesForNameBox,
 } from "../src/lib/auction/participantOcr";
 
@@ -313,6 +314,20 @@ assert.equal(scalesForNameBox(80).length, 1);
 assert.equal(scalesForNameBox(80)[0], 1);
 assert.ok(scalesForNameBox(18)[0] > 1);
 assert.equal(scalesForNameBox(400)[0], 1);
+assert.equal(scalesForNameBox(1562)[0], 1);
+
+const shortColumn = nameColumnStripOffsets(800);
+assert.equal(shortColumn.length, 1);
+assert.equal(shortColumn[0].h, 800);
+const longColumn = nameColumnStripOffsets(1562);
+assert.equal(longColumn.length, 2);
+assert.equal(longColumn[0].y, 0);
+assert.ok(longColumn[1].y < 1562);
+assert.ok(longColumn[1].y + longColumn[1].h >= 1562);
+assert.ok(longColumn[0].y + longColumn[0].h > longColumn[1].y);
+const veryLong = nameColumnStripOffsets(4000);
+assert.ok(veryLong.length >= 4);
+assert.ok(veryLong.length <= 6);
 
 const copied = pairOcrNamesToMembers(
   ["安禾丷", "King爷", "I念秋I", "金为何物 | 夺金", "ChatGPT", "队伍1"],

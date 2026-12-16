@@ -676,11 +676,16 @@ def _resize_name_height(img: Image.Image, target_h: int) -> Image.Image:
 # pass reads the stack. The old path sent the whole column (often 640px
 # on the long side). That pass ran past the timeout, the worker was
 # killed, and reloading PP-OCRv5 on top of it swapped the machine.
-PARTICIPANT_ROW_H = 40
+# 56px keeps a dim name readable. Six of those plus the gaps stay
+# under the detector limit, so a long list is several short passes
+# instead of one smear of the whole column.
+PARTICIPANT_ROW_H = 56
 PARTICIPANT_ROW_MAX_W = 480
 PARTICIPANT_DET_LIMIT = 480
 PARTICIPANT_CALL_TIMEOUT = 6.5
-PARTICIPANT_DEADLINE = 7.5
+PARTICIPANT_DEADLINE = 14.0
+PARTICIPANT_PLATE_ROWS = 6
+PARTICIPANT_PLATE_ROWS_WIDE = 3
 
 
 def _crushed_name_column(img: Image.Image) -> bool:
@@ -713,23 +718,68 @@ def _fit_participant_row(band: Image.Image) -> Image.Image | None:
     return row
 
 
+def _slice_unread_column(img: Image.Image) -> list[Image.Image]:
+    """Cut a column the row splitter could not separate.
+
+    One plate of the whole list is what used to hit the detector limit
+    and come back empty. Short strips still fit in one pass each.
+    """
+    _width, height = img.size
+    window = 420
+    plates: list[Image.Image] = []
+    y = 0
+    while y < height and len(plates) < 8:
+        bottom = min(height, y + window)
+        piece = img.crop((0, y, img.width, bottom))
+        plates.append(downscale_for_paddle(piece, PARTICIPANT_DET_LIMIT))
+        if bottom >= height:
+            break
+        y = bottom
+    return plates
+
+
+def _collect_name_bands(img: Image.Image, split_rows) -> list[Image.Image]:
+    """Split at native size. A long list is then read a window at a time.
+
+    Shrinking the long side first collapses the gaps, the splitter
+    returns one band, and the fallback used to send that whole column
+    as a single 480px plate.
+    """
+    bands = split_rows(img)
+    if len(bands) >= 2:
+        return bands
+    width, height = img.size
+    if height < max(int(width * 1.15), 420):
+        return bands
+    window = 900
+    collected: list[Image.Image] = []
+    y = 0
+    while y < height and len(collected) < 80:
+        bottom = min(height, y + window)
+        piece = img.crop((0, y, width, bottom))
+        got = split_rows(piece)
+        collected.extend(got if got else [piece])
+        if bottom >= height:
+            break
+        y = bottom
+    return collected
+
+
 def prepare_participant_plates(img: Image.Image) -> list[Image.Image]:
     """One small plate per handful of name rows. No plate means do not call Paddle."""
     from ornate_names import split_rows
 
     if _crushed_name_column(img):
         return []
-    longest = max(img.size)
-    if longest > 1400:
-        img = downscale_for_paddle(img, 1400)
-    bands = split_rows(img)
+    bands = _collect_name_bands(img, split_rows)
     if len(bands) < 2:
         fitted = crop_name_ink(img)
         height = fitted.height
-        # A column whose rows did not separate. Shrink the long side
-        # only — never squash the whole column down to one line.
+        # A column whose rows did not separate. Cut it into short
+        # strips — never squash the whole column down to one line
+        # or one 480px plate.
         if height > max(fitted.width * 1.15, 180):
-            return [downscale_for_paddle(fitted, PARTICIPANT_DET_LIMIT)]
+            return _slice_unread_column(fitted)
         if height < 36:
             fitted = _resize_name_height(fitted, 64)
         elif height > 96:
@@ -742,12 +792,14 @@ def prepare_participant_plates(img: Image.Image) -> list[Image.Image]:
         if fitted is not None:
             rows.append(fitted)
     if len(rows) < 2:
+        if img.height > max(img.width * 1.15, 180):
+            return _slice_unread_column(crop_name_ink(img))
         return [downscale_for_paddle(img, PARTICIPANT_DET_LIMIT)]
-    # A name column is narrow and finishes in one pass. A party grid row
-    # is wide and holds several names, so keep each pass to a few rows
-    # or that one pass runs until the worker is killed.
+    # A name column is narrow. A party grid row is wide and holds
+    # several names, so those plates stay shorter. Either way one
+    # pass stays under the detector limit.
     wide = max(row.width for row in rows) >= PARTICIPANT_ROW_MAX_W
-    chunk = 3 if wide else 8
+    chunk = PARTICIPANT_PLATE_ROWS_WIDE if wide else PARTICIPANT_PLATE_ROWS
     plates: list[Image.Image] = []
     for start in range(0, len(rows), chunk):
         plates.append(_stack_bands(rows[start : start + chunk]))
@@ -757,15 +809,16 @@ def prepare_participant_plates(img: Image.Image) -> list[Image.Image]:
 def recognize_participant_box(images: list[str]) -> dict[str, Any]:
     """Boxed participant names are ordinary UI text, not ornate glyphs.
 
-    One column becomes one small plate and one Paddle pass. A crushed
-    stub is ignored. A wide party list is read a few rows at a time and
-    stops when the budget is gone, so a slow scan cannot sit on the CPU
-    until the model is killed and reloaded.
+    A long name list arrives as several short strips. Each strip is cut
+    into rows and read a handful at a time. One empty strip does not
+    drop the names below it. The budget still stops the scan, so a slow
+    pass cannot sit on the CPU until the model is killed and reloaded.
     """
     rows: list[tuple[float, str, float]] = []
     deadline = time.time() + PARTICIPANT_DEADLINE
     timed_out = False
-    for raw in images[:2]:
+    order = 0
+    for raw in images[:MAX_IMAGES]:
         if time.time() >= deadline:
             break
         img = decode_image(raw)
@@ -778,7 +831,7 @@ def recognize_participant_box(images: list[str]) -> dict[str, Any]:
             + ",".join(f"{plate.width}x{plate.height}" for plate in plates),
             flush=True,
         )
-        for index, plate in enumerate(plates):
+        for plate in plates:
             remain = deadline - time.time()
             # Starting a pass that cannot finish is what used to trip the
             # timeout, kill the worker, and reload the model.
@@ -791,10 +844,11 @@ def recognize_participant_box(images: list[str]) -> dict[str, Any]:
                 det_limit=PARTICIPANT_DET_LIMIT,
             )
             for y, text, score in extra:
-                rows.append((index * 10000.0 + y, text, score))
-            if timed_out or not extra:
+                rows.append((order * 10000.0 + y, text, score))
+            order += 1
+            if timed_out:
                 break
-        if rows or timed_out:
+        if timed_out:
             break
     if timed_out and not rows:
         return {
