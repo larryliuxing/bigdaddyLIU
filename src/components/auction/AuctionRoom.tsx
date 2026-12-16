@@ -133,8 +133,8 @@ function lotMaterial(
     border: "1px solid rgba(255,255,255,0.16)",
     background: `linear-gradient(180deg, ${tint}22, rgba(255,255,255,0) 26%), linear-gradient(180deg, rgba(255,255,255,0.08), rgba(255,255,255,0) 18%), linear-gradient(180deg, #1e1e22, #121214)`,
     boxShadow: starred
-      ? `inset 0 1px 0 rgba(255,255,255,0.34), 0 0 0 1px ${tint}66, 0 18px 40px rgba(0,0,0,0.32)`
-      : `inset 0 1px 0 ${tint}99, 0 18px 40px rgba(0,0,0,0.32)`,
+      ? `inset 0 1px 0 rgba(255,255,255,0.34), 0 0 0 1px ${tint}55, 0 0 22px ${tint}44, 0 18px 40px rgba(0,0,0,0.32)`
+      : `inset 0 1px 0 ${tint}99, 0 0 18px ${tint}33, 0 18px 40px rgba(0,0,0,0.32)`,
   };
 }
 
