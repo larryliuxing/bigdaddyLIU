@@ -145,12 +145,28 @@ function lotMaterial(
     borderRadius: 16,
     padding: 18,
     border: `2px solid ${tint}`,
-    background: `radial-gradient(72% 42% at 50% 122%, rgba(255,255,255,0.22), ${tint}5c 30%, rgba(255,255,255,0) 70%), linear-gradient(180deg, rgba(255,255,255,0.1), rgba(255,255,255,0) 14%), linear-gradient(180deg, ${top}, ${bottom})`,
+    background: `radial-gradient(88% 74% at 50% 102%, rgba(255,255,255,0.36), ${tint}aa 22%, rgba(255,255,255,0) 66%), linear-gradient(180deg, rgba(255,255,255,0.1), rgba(255,255,255,0) 14%), linear-gradient(180deg, ${top}, ${bottom})`,
     boxShadow: starred
       ? `inset 0 1px 0 rgba(255,255,255,0.4), 0 0 12px ${tint}aa, 0 0 28px ${tint}66, 0 14px 28px rgba(0,0,0,0.4)`
       : `inset 0 1px 0 rgba(255,255,255,0.28), 0 0 10px ${tint}88, 0 0 24px ${tint}44, 0 14px 28px rgba(0,0,0,0.4)`,
   };
 }
+
+const LOT_NAME: CSSProperties = {
+  color: "#fffaf2",
+  textShadow: "0 1px 2px rgba(0,0,0,0.95), 0 0 10px rgba(0,0,0,0.65)",
+};
+
+const LOT_COPY: CSSProperties = {
+  color: "#fff8ea",
+  fontWeight: 650,
+  textShadow: "0 1px 0 #120e08, 0 1px 3px rgba(0,0,0,0.95)",
+};
+
+const LOT_PRICE: CSSProperties = {
+  color: "#fff1c4",
+  textShadow: "0 1px 0 #1a1206, 0 2px 4px rgba(0,0,0,0.95), 0 0 12px rgba(0,0,0,0.65)",
+};
 
 function itemStatusLabel(status: AuctionItem["status"]) {
   return auctionItemStatusLabel(status);
@@ -758,7 +774,10 @@ export function AuctionRoom({
                     <div className="min-w-0 flex-1">
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0 flex-1">
-                          <h3 className="flex items-center gap-2 text-lg font-bold">
+                          <h3
+                            className="flex items-center gap-2 text-lg font-bold"
+                            style={LOT_NAME}
+                          >
                             <span
                               className="inline-block h-2.5 w-2.5 shrink-0 rounded-full"
                               style={{ background: q.color }}
@@ -766,7 +785,7 @@ export function AuctionRoom({
                             <span className="min-w-0 truncate">{item.name}</span>
                             <AllianceTag alliance={item.alliance} />
                           </h3>
-                          <p className="mt-1 text-xs text-[var(--text-muted)]">
+                          <p className="mt-1 text-xs font-medium" style={LOT_COPY}>
                             {isPinkAuction(item.quality)
                               ? `特殊粉色限价 ¥${item.bidMin ?? item.startPrice}～¥${item.bidMax ?? "-"} · 全员可出价`
                               : `${q.label} · 起拍 ¥${item.startPrice} · 加价 ¥${item.bidIncrement}${
@@ -777,9 +796,10 @@ export function AuctionRoom({
                           </p>
                           <ItemPriceStatsLine
                             stats={item.priceStats}
-                            className="mt-1"
+                            className="mt-1 font-medium"
+                            style={LOT_COPY}
                           />
-                          <p className="mt-1 text-xs text-[var(--text-muted)]">
+                          <p className="mt-1 text-xs font-medium" style={LOT_COPY}>
                             {isPinkAuction(item.quality) ? "参与者：" : "分红人员："}
                             {item.dividendMemberNames.length > 0
                               ? item.dividendMemberNames.join("、")
@@ -817,11 +837,11 @@ export function AuctionRoom({
                           )}
                         </div>
                       </div>
-                      <p className="mt-3 text-2xl font-bold text-[var(--accent-gold)]">
+                      <p className="mt-3 text-2xl font-bold" style={LOT_PRICE}>
                         ¥{item.currentPrice}
                       </p>
                       {!isPinkAuction(item.quality) && (
-                        <p className="mt-1 text-sm text-[var(--text-muted)]">
+                        <p className="mt-1 text-sm font-medium" style={LOT_COPY}>
                           {item.leadingBidderName ? (
                             <>
                               当前出价：
@@ -860,7 +880,7 @@ export function AuctionRoom({
                           </ul>
                         )}
                       {waiting && (
-                        <p className="mt-3 text-sm text-[var(--text-muted)]">
+                        <p className="mt-3 text-sm font-medium" style={LOT_COPY}>
                           开拍后可出价
                         </p>
                       )}
