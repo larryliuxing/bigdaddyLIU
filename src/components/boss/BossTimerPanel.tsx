@@ -10,6 +10,7 @@ import {
   resetBossSpawnSoundCache,
   unlockBossSpawnSound,
 } from "@/lib/boss/spawnSound";
+import { DanmakuToggle, TipDanmaku } from "@/components/DanmakuTips";
 
 const POLL_MS = 1500;
 const TICK_MS = 1000;
@@ -589,6 +590,7 @@ export function BossTimerPanel({
             >
               {soundOn ? "音效开" : "音效关"}
             </button>
+            {!compact && <DanmakuToggle className="boss-tool" />}
             <button
               type="button"
               className="boss-tool"
@@ -738,6 +740,7 @@ export function BossTimerPanel({
           imageData={dropsBoss?.dropsImage || null}
           note={dropsBoss?.dropsNote}
         />
+        {!compact && <TipDanmaku />}
       </div>
     </div>
   );

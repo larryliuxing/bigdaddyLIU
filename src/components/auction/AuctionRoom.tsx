@@ -14,6 +14,7 @@ import {
   auctionItemStatusLabel,
 } from "@/lib/auction/client";
 import { DiceIcon, GavelIcon, StarIcon } from "@/components/Icons";
+import { DanmakuToggle, useDanmakuOn } from "@/components/DanmakuTips";
 import { DividendReportView } from "./DividendReportView";
 import { AllianceTag } from "./AllianceTag";
 import { AuctionResultsByWinner } from "./AuctionResultsByWinner";
@@ -74,21 +75,63 @@ const LOT_GLOW = {
   gold: "#e3c56a",
 } as const;
 
+function chipStyle(on: boolean): CSSProperties {
+  return {
+    display: "inline-flex",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 4,
+    minHeight: 34,
+    padding: "6px 14px",
+    borderRadius: 8,
+    border: on ? "1px solid #ffe7a8" : "1px solid #9aa3b5",
+    background: on ? "#e3c56a" : "#232a3a",
+    color: on ? "#2a1c08" : "#f3f4f8",
+    fontSize: 14,
+    fontWeight: 700,
+    lineHeight: 1,
+    cursor: "pointer",
+  };
+}
+
+const BID_BUTTON: CSSProperties = {
+  background: "#e23d4a",
+  color: "#fff",
+  border: "1px solid #ffb4ba",
+  borderRadius: 12,
+  padding: "12px 20px",
+  fontSize: 14,
+  fontWeight: 700,
+  minWidth: 120,
+  cursor: "pointer",
+};
+
+const DICE_BUTTON: CSSProperties = {
+  display: "flex",
+  width: 48,
+  height: 48,
+  flexShrink: 0,
+  alignItems: "center",
+  justifyContent: "center",
+  borderRadius: 12,
+  border: "1px solid #c4895a",
+  background: "#f4efe4",
+  color: "#2a1c12",
+  cursor: "pointer",
+};
+
 const LOT_FRAME: Record<"purple" | "pink" | "gold", CSSProperties> = {
   purple: {
     border: "2px solid #c084fc",
-    background:
-      "radial-gradient(80% 70% at 50% 115%, #c084fccc, #0000 58%), linear-gradient(#322848, #1a1524)",
+    background: "linear-gradient(#322848, #1a1524)",
   },
   pink: {
     border: "2px solid #f9a8d4",
-    background:
-      "radial-gradient(80% 70% at 50% 115%, #f9a8d4cc, #0000 58%), linear-gradient(#4a2840, #1c1218)",
+    background: "linear-gradient(#4a2840, #1c1218)",
   },
   gold: {
     border: "2px solid #e3c56a",
-    background:
-      "radial-gradient(80% 70% at 50% 115%, #e3c56acc, #0000 58%), linear-gradient(#4a3814, #1c160c)",
+    background: "linear-gradient(#4a3814, #1c160c)",
   },
 };
 
@@ -118,6 +161,7 @@ export function AuctionRoom({
   const [viewer, setViewer] = useState<AuctionItemViewerPayload | null>(null);
   const [hallFilter, setHallFilter] = useState<AuctionHallFilter>("all");
   const [starredIds, setStarredIds] = useState<number[]>([]);
+  const [danmakuOn] = useDanmakuOn();
   const [danmaku, setDanmaku] = useState<
     Array<{
       id: string;
@@ -169,6 +213,7 @@ export function AuctionRoom({
       .filter((e) => e.id > lastEventIdRef.current)
       .sort((a, b) => a.id - b.id);
     lastEventIdRef.current = maxId;
+    if (!danmakuOn) return;
     for (const ev of fresh) {
       const tier = parseFanfareKind(ev.kind);
       if (!tier) continue;
@@ -184,7 +229,11 @@ export function AuctionRoom({
         );
       });
     }
-  }, [room?.recentEvents]);
+  }, [room?.recentEvents, danmakuOn]);
+
+  useEffect(() => {
+    if (!danmakuOn) setDanmaku([]);
+  }, [danmakuOn]);
 
   useEffect(() => {
     let alive = true;
@@ -452,33 +501,26 @@ export function AuctionRoom({
   return (
     <div className="app-shell">
       <style>{`
-        @keyframes lot-rise {
-          0% { transform: translateY(70%); opacity: 0.2; }
-          18% { opacity: 0.95; }
-          72% { opacity: 0.8; }
-          100% { transform: translateY(-125%); opacity: 0; }
-        }
-        @keyframes lot-sheen {
-          0% { transform: translateX(-160%) skewX(-16deg); opacity: 0; }
-          16% { opacity: 0.8; }
-          46% { transform: translateX(430%) skewX(-16deg); opacity: 0; }
-          100% { transform: translateX(430%) skewX(-16deg); opacity: 0; }
-        }
-        @keyframes lot-breathe {
-          0%, 100% {
-            box-shadow: inset 0 1px #ffffff38, 0 0 0 1px #00000080, 0 0 12px var(--lot-glow);
-          }
-          50% {
-            box-shadow: inset 0 1px #ffffff66, 0 0 0 1px #00000080, 0 0 28px var(--lot-glow);
-          }
-        }
         .lot-fx { position: absolute; inset: 0; z-index: 0; overflow: hidden; border-radius: inherit; pointer-events: none; }
-        .lot-glow { position: absolute; left: 6%; right: 6%; bottom: -18%; height: 78%; border-radius: 999px; background: radial-gradient(ellipse at center, var(--lot-glow) 0%, #0000 68%); opacity: 0.72; filter: blur(4px); }
-        .lot-orb { position: absolute; width: 34%; height: 46%; border-radius: 999px; background: radial-gradient(circle, #fff 0%, var(--lot-glow) 28%, #0000 70%); filter: blur(2px); opacity: 0.9; animation: lot-rise 4.6s ease-in-out infinite; }
-        .lot-orb-a { left: 8%; }
-        .lot-orb-b { left: 52%; width: 28%; animation-duration: 5.4s; animation-delay: -2.4s; }
-        .lot-sheen { position: absolute; top: -30%; left: 0; width: 24%; height: 160%; background: linear-gradient(90deg, #0000, #ffffffd0, var(--lot-glow), #0000); animation: lot-sheen 3.8s ease-in-out infinite; }
-        [data-lot-frame] { animation: lot-breathe 2.8s ease-in-out infinite; }
+        .lot-line { position: absolute; pointer-events: none; background-repeat: no-repeat; }
+        .lot-line-top, .lot-line-bottom {
+          left: 10px; right: 10px; height: 1px;
+          background-image: linear-gradient(90deg, #0000, var(--lot-glow), #fff, var(--lot-glow), #0000), linear-gradient(90deg, #0000, var(--lot-glow), #0000);
+          background-size: 18% 100%, 100% 100%;
+          animation: lot-line-x 4.4s linear infinite;
+        }
+        .lot-line-top { top: 5px; }
+        .lot-line-bottom { bottom: 5px; animation-delay: -2.2s; animation-direction: reverse; }
+        .lot-line-left, .lot-line-right {
+          top: 10px; bottom: 10px; width: 1px;
+          background-image: linear-gradient(#0000, var(--lot-glow), #fff, var(--lot-glow), #0000), linear-gradient(#0000, var(--lot-glow), #0000);
+          background-size: 100% 18%, 100% 100%;
+          animation: lot-line-y 5.2s linear infinite;
+        }
+        .lot-line-left { left: 5px; }
+        .lot-line-right { right: 5px; animation-delay: -2.6s; animation-direction: reverse; }
+        @keyframes lot-line-x { from { background-position: -20% 0, 0 0; } to { background-position: 120% 0, 0 0; } }
+        @keyframes lot-line-y { from { background-position: 0 -20%, 0 0; } to { background-position: 0 120%, 0 0; } }
       `}</style>
       <div className="auction-frame">
         <div className="grid-bg" />
@@ -534,6 +576,7 @@ export function AuctionRoom({
                   <strong>{formatCountdown(remaining)}</strong>
                 </span>
               )}
+              <DanmakuToggle className="btn-ghost px-2.5 py-1 text-xs" />
             </div>
           </div>
           <ul className="max-h-56 space-y-1.5 overflow-y-auto overscroll-contain pr-1 text-sm text-[var(--text-muted)] sm:max-h-72">
@@ -584,6 +627,7 @@ export function AuctionRoom({
                     type="button"
                     aria-pressed={on}
                     className={`auction-chip${on ? " is-on" : ""}`}
+                    style={chipStyle(on)}
                     onClick={() => setHallFilter(id)}
                   >
                     {id === "star" ? (
@@ -669,6 +713,7 @@ export function AuctionRoom({
                       : "掷 1–100 点"
                   }
                   className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-[#c4895a] bg-[#f4efe4] text-[#2a1c12] disabled:opacity-60"
+                  style={DICE_BUTTON}
                   disabled={
                     pinkBusy === item.id || item.myRollPoints != null
                   }
@@ -704,10 +749,10 @@ export function AuctionRoom({
                   }}
                 >
                   <span className="lot-fx" aria-hidden>
-                    <span className="lot-glow" />
-                    <span className="lot-orb lot-orb-a" />
-                    <span className="lot-orb lot-orb-b" />
-                    <span className="lot-sheen" />
+                    <span className="lot-line lot-line-top" />
+                    <span className="lot-line lot-line-bottom" />
+                    <span className="lot-line lot-line-left" />
+                    <span className="lot-line lot-line-right" />
                   </span>
                   <div className="auction-lot-body flex flex-col gap-4 sm:flex-row">
                     <AuctionItemThumb
@@ -887,6 +932,7 @@ export function AuctionRoom({
                             <button
                               type="button"
                               className="rounded-xl bg-[#e23d4a] px-5 py-3 text-sm font-semibold sm:min-w-[120px] disabled:opacity-50"
+                              style={BID_BUTTON}
                               disabled={biddingId === item.id}
                               onClick={() => placeBid(item.id)}
                             >
@@ -931,6 +977,14 @@ export function AuctionRoom({
                                         ? "bg-[#2a3350] text-white"
                                         : "btn-ghost"
                                     }`}
+                                    style={{
+                                      border: "1px solid #9aa3b5",
+                                      borderRadius: 12,
+                                      padding: "8px 12px",
+                                      background: mine ? "#2a3350" : "#232a3a",
+                                      color: "#f3f4f8",
+                                      cursor: "pointer",
+                                    }}
                                     disabled={pinkBusy === item.id}
                                     onClick={() =>
                                       votePink(item.id, bid.memberId)
@@ -997,6 +1051,7 @@ export function AuctionRoom({
                             <button
                               type="button"
                               className="rounded-xl bg-[#e23d4a] px-5 py-3 text-sm font-semibold disabled:opacity-50"
+                              style={BID_BUTTON}
                               disabled={pinkBusy === item.id}
                               onClick={() => rollPink(item.id)}
                             >

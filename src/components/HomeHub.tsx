@@ -16,6 +16,7 @@ import { formatBalanceAmount } from "@/lib/balance";
 import { AdminLoginModal } from "./AdminLoginModal";
 import { logoutAndRedirect } from "@/lib/nav";
 import { HOME_CHANGELOG } from "@/lib/changelog";
+import { DanmakuToggle, TipDanmaku } from "@/components/DanmakuTips";
 import { formatFundAmount } from "@/lib/fund";
 
 const FEATURES = [
@@ -147,6 +148,7 @@ export function HomeHub({
             >
               <SettingsIcon />
             </button>
+            <DanmakuToggle className="btn-ghost text-sm" />
             <button type="button" className="btn-ghost text-sm" onClick={logout}>
               退出
             </button>
@@ -216,6 +218,8 @@ export function HomeHub({
             {toast}
           </div>
         )}
+
+        <TipDanmaku />
 
         {showAdmin && (
           <AdminLoginModal

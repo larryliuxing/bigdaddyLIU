@@ -108,52 +108,54 @@ select {
   pointer-events: none;
 }
 
-.lot-glow {
+.lot-line {
   position: absolute;
-  left: 6%;
-  right: 6%;
-  bottom: -18%;
-  height: 78%;
-  border-radius: 999px;
-  background: radial-gradient(ellipse at center, var(--lot-glow) 0%, #0000 68%);
-  opacity: 0.72;
-  filter: blur(4px);
+  pointer-events: none;
+  background-repeat: no-repeat;
 }
 
-.lot-orb {
-  position: absolute;
-  width: 34%;
-  height: 46%;
-  border-radius: 999px;
-  background: radial-gradient(circle, #fff 0%, var(--lot-glow) 28%, #0000 70%);
-  filter: blur(2px);
-  opacity: 0.9;
-  animation: lot-rise 4.6s ease-in-out infinite;
+.lot-line-top,
+.lot-line-bottom {
+  left: 10px;
+  right: 10px;
+  height: 1px;
+  background-image:
+    linear-gradient(90deg, #0000, var(--lot-glow), #fff, var(--lot-glow), #0000),
+    linear-gradient(90deg, #0000, var(--lot-glow), #0000);
+  background-size: 18% 100%, 100% 100%;
+  animation: lot-line-x 4.4s linear infinite;
 }
 
-.lot-orb-a {
-  left: 8%;
+.lot-line-top {
+  top: 5px;
 }
 
-.lot-orb-b {
-  left: 52%;
-  width: 28%;
-  animation-duration: 5.4s;
-  animation-delay: -2.4s;
+.lot-line-bottom {
+  bottom: 5px;
+  animation-delay: -2.2s;
+  animation-direction: reverse;
 }
 
-.lot-sheen {
-  position: absolute;
-  top: -30%;
-  left: 0;
-  width: 24%;
-  height: 160%;
-  background: linear-gradient(90deg, #0000, #ffffffd0, var(--lot-glow), #0000);
-  animation: lot-sheen 3.8s ease-in-out infinite;
+.lot-line-left,
+.lot-line-right {
+  top: 10px;
+  bottom: 10px;
+  width: 1px;
+  background-image:
+    linear-gradient(#0000, var(--lot-glow), #fff, var(--lot-glow), #0000),
+    linear-gradient(#0000, var(--lot-glow), #0000);
+  background-size: 100% 18%, 100% 100%;
+  animation: lot-line-y 5.2s linear infinite;
 }
 
-[data-lot-frame] {
-  animation: lot-breathe 2.8s ease-in-out infinite;
+.lot-line-left {
+  left: 5px;
+}
+
+.lot-line-right {
+  right: 5px;
+  animation-delay: -2.6s;
+  animation-direction: reverse;
 }
 
 .auction-lot-purple {
@@ -234,61 +236,26 @@ select {
   color: #2a1c08;
 }
 
-@keyframes lot-rise {
-  0% {
-    transform: translateY(70%);
-    opacity: 0.2;
+@keyframes lot-line-x {
+  from {
+    background-position: -20% 0, 0 0;
   }
-  18% {
-    opacity: 0.95;
-  }
-  72% {
-    opacity: 0.8;
-  }
-  100% {
-    transform: translateY(-125%);
-    opacity: 0;
+  to {
+    background-position: 120% 0, 0 0;
   }
 }
 
-@keyframes lot-sheen {
-  0% {
-    transform: translateX(-160%) skewX(-16deg);
-    opacity: 0;
+@keyframes lot-line-y {
+  from {
+    background-position: 0 -20%, 0 0;
   }
-  16% {
-    opacity: 0.8;
-  }
-  46% {
-    transform: translateX(430%) skewX(-16deg);
-    opacity: 0;
-  }
-  100% {
-    transform: translateX(430%) skewX(-16deg);
-    opacity: 0;
-  }
-}
-
-@keyframes lot-breathe {
-  0%,
-  100% {
-    box-shadow:
-      inset 0 1px #ffffff38,
-      0 0 0 1px #00000080,
-      0 0 12px var(--lot-glow);
-  }
-  50% {
-    box-shadow:
-      inset 0 1px #ffffff66,
-      0 0 0 1px #00000080,
-      0 0 28px var(--lot-glow);
+  to {
+    background-position: 0 120%, 0 0;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .lot-orb,
-  .lot-sheen,
-  [data-lot-frame] {
+  .lot-line {
     animation: none;
   }
 }
@@ -1270,6 +1237,47 @@ select {
 @media (min-width: 768px) {
   .auction-danmaku {
     font-size: 1.55rem;
+  }
+}
+
+@keyframes tip-danmaku-fly {
+  from {
+    transform: translateX(105vw);
+    opacity: 0;
+  }
+  8% {
+    opacity: 0.58;
+  }
+  88% {
+    opacity: 0.58;
+  }
+  to {
+    transform: translateX(-120%);
+    opacity: 0;
+  }
+}
+
+.tip-danmaku {
+  position: absolute;
+  left: 0;
+  max-width: none;
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(227, 197, 106, 0.35);
+  background: rgba(18, 16, 12, 0.38);
+  color: #ffe7a8;
+  font-size: 0.95rem;
+  font-weight: 650;
+  line-height: 1.35;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  pointer-events: none;
+  animation: tip-danmaku-fly 13s linear forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tip-danmaku {
+    display: none;
   }
 }
 
