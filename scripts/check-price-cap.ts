@@ -406,8 +406,8 @@ async function main() {
     db.resolvePriceCapRoll(branch.id);
     const closed = db.getItemById(branch.id)!;
     assert.equal(closed.status, "sold");
-    assert.equal(closed.balanceApplied, 200);
-    assert.equal(db.getMemberBalance(first.id)?.amount, balanceBefore - 200);
+    assert.equal(closed.balanceApplied, null);
+    assert.equal(db.getMemberBalance(first.id)?.amount, balanceBefore);
     const otherBefore = db.getItemById(otherLot.id)!;
     const sessionBefore = db.getSessionById(treeSession.id)!;
     assert.equal(sessionBefore.status, "live");

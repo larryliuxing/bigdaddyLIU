@@ -963,20 +963,6 @@ function excludeExistingAuctionsFromBalancePayOnce(database: Database.Database) 
     .run("balance_pay_epoch_v1", new Date().toISOString());
 }
 
-function sessionUsesBalancePay(sessionId: number): boolean {
-  const database = ensureDb();
-  const epoch = database
-    .prepare(`SELECT value FROM app_meta WHERE key = ?`)
-    .get("balance_pay_epoch_v1") as { value: string } | undefined;
-  if (!epoch) return false;
-  const excluded = database
-    .prepare(
-      `SELECT 1 as ok FROM auction_balance_pay_excluded WHERE session_id = ?`,
-    )
-    .get(sessionId) as { ok: number } | undefined;
-  return !excluded;
-}
-
 function sessionExcludedFromBalance(sessionId: number): boolean {
   const row = ensureDb()
     .prepare(
@@ -3445,7 +3431,17 @@ function finishSessionIfIdle(sessionId: number): AuctionSession {
     .run(nowIso(), sessionId);
 
   addEvent(sessionId, "system", "拍卖已结束");
+  creditFinishedAuctionToBalance(sessionId);
   return getSessionById(sessionId)!;
+}
+
+/** Put this ended auction's dividend shares onto each member's balance. */
+function creditFinishedAuctionToBalance(sessionId: number) {
+  if (isDividendsCalculated(sessionId)) return;
+  if (sessionExcludedFromBalance(sessionId)) return;
+  const session = getSessionById(sessionId);
+  if (!session || session.status !== "ended") return;
+  calculateDividends(sessionId);
 }
 
 export function endAuctionSession(sessionId: number): AuctionSession {
@@ -3816,6 +3812,11 @@ export function maybeAutoProgress(sessionId: number): AuctionSession | null {
         return session;
       }
     }
+  }
+
+  if (session.status === "ended") {
+    creditFinishedAuctionToBalance(sessionId);
+    return getSessionById(sessionId);
   }
 
   if (session.status === "live") {
@@ -4448,62 +4449,16 @@ function consumeBalancePayments(
 }
 
 /**
- * Spend the winner's dividend balance on a sale.
- * Already-built auctions are skipped. The amount landed on the item so the
- * results table can still show it after the balance drops.
+ * Sales do not spend dividend balance. The finished auction's shares are
+ * added to each member's balance when the session ends.
  */
-export function applyWinnerBalance(input: {
+export function applyWinnerBalance(_input: {
   memberId: number;
   auctionSessionId: number;
   itemId: number;
   price: number;
 }): number {
-  if (!(input.memberId > 0) || !(input.price > 0)) return 0;
-  if (!sessionUsesBalancePay(input.auctionSessionId)) return 0;
-  const database = ensureDb();
-  const existing = database
-    .prepare(`SELECT balance_applied FROM auction_items WHERE id = ?`)
-    .get(input.itemId) as { balance_applied: number | null } | undefined;
-  if (!existing) return 0;
-  if (existing.balance_applied != null) {
-    return roundMoney(Number(existing.balance_applied) || 0);
-  }
-
-  const balance = getMemberBalance(input.memberId);
-  const apply = roundMoney(
-    Math.min(input.price, Math.max(0, balance?.amount ?? 0)),
-  );
-  const sessions = [...(balance?.sessions ?? [])].sort(
-    (a, b) => a.sessionId - b.sessionId,
-  );
-  const insert = database.prepare(
-    `INSERT INTO member_balance_payments
-     (member_id, dividend_session_id, auction_session_id, item_id, amount)
-     VALUES (?, ?, ?, ?, ?)`,
-  );
-  const tx = database.transaction(() => {
-    let left = apply;
-    for (const session of sessions) {
-      if (left < 0.005) break;
-      const take = roundMoney(Math.min(left, session.amount));
-      if (take < 0.005) continue;
-      insert.run(
-        input.memberId,
-        session.sessionId,
-        input.auctionSessionId,
-        input.itemId,
-        take,
-      );
-      left = roundMoney(left - take);
-    }
-    database
-      .prepare(
-        `UPDATE auction_items SET balance_applied = ? WHERE id = ? AND balance_applied IS NULL`,
-      )
-      .run(apply, input.itemId);
-  });
-  tx();
-  return apply;
+  return 0;
 }
 
 function sessionsFromShareRows(rows: UnsettledShareRow[]): MemberBalanceSession[] {
