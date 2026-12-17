@@ -332,6 +332,32 @@ async function main() {
     assert.equal(again[0]?.priceCap, 30);
     assert.equal(again[0]?.status, "pending");
 
+    const credit = db.createDraftSession({
+      taxRate: 0.05,
+      scheduledStart: "2026-12-01T12:00:00.000Z",
+    });
+    const creditItem = db.createAuctionItem({
+      sessionId: credit.id,
+      name: "旧分红",
+      quality: "purple",
+      startPrice: 100,
+      bidIncrement: 10,
+      dividendMemberIds: [first.id],
+    });
+    db.ensureDb()
+      .prepare(
+        `UPDATE auction_items
+         SET status = 'sold', sold_price = 1000, current_price = 1000, winner_member_id = ?
+         WHERE id = ?`,
+      )
+      .run(first.id, creditItem.id);
+    db.ensureDb()
+      .prepare(`UPDATE auction_sessions SET status = 'ended' WHERE id = ?`)
+      .run(credit.id);
+    db.calculateDividends(credit.id);
+    const balanceBefore = db.getMemberBalance(first.id)?.amount ?? 0;
+    assert.ok(balanceBefore > 200);
+
     const treeSession = db.createDraftSession({
       scheduledStart: null,
       durationMinutes: 30,
@@ -343,9 +369,23 @@ async function main() {
       startPrice: 100,
       bidIncrement: 50,
       priceCap: 200,
-      dividendMemberIds: [first.id],
+      dividendMemberIds: [second.id],
+    });
+    const otherLot = db.createAuctionItem({
+      sessionId: treeSession.id,
+      name: "别的拍品",
+      quality: "gold",
+      startPrice: 40,
+      bidIncrement: 10,
+      dividendMemberIds: [second.id],
     });
     db.startAuctionSession(treeSession.id, { forceNow: true });
+    db.placeBid({
+      sessionId: treeSession.id,
+      itemId: otherLot.id,
+      memberId: second.id,
+      amount: 40,
+    });
     db.placeBid({
       sessionId: treeSession.id,
       itemId: branch.id,
@@ -355,21 +395,44 @@ async function main() {
     const opened = db.getItemById(branch.id)!;
     assert.equal(opened.status, "rolling");
     assert.equal(opened.rollEndsAt, opened.endsAt);
+    db.rollPriceCapPoints({
+      itemId: branch.id,
+      memberId: first.id,
+      random: () => 0.4,
+    });
     db.ensureDb()
       .prepare(`UPDATE auction_items SET roll_ends_at = ? WHERE id = ?`)
       .run(new Date(Date.now() - 1000).toISOString(), branch.id);
     db.resolvePriceCapRoll(branch.id);
-    assert.equal(db.getItemById(branch.id)!.status, "sold");
+    const closed = db.getItemById(branch.id)!;
+    assert.equal(closed.status, "sold");
+    assert.equal(closed.balanceApplied, 200);
+    assert.equal(db.getMemberBalance(first.id)?.amount, balanceBefore - 200);
+    const otherBefore = db.getItemById(otherLot.id)!;
+    const sessionBefore = db.getSessionById(treeSession.id)!;
+    assert.equal(sessionBefore.status, "live");
+    const otherPayment = db
+      .ensureDb()
+      .prepare(
+        `INSERT INTO member_balance_payments
+         (member_id, dividend_session_id, auction_session_id, item_id, amount)
+         VALUES (?, ?, ?, ?, ?)`,
+      )
+      .run(first.id, credit.id, treeSession.id, otherLot.id, 15);
     db.ensureDb()
       .prepare(`DELETE FROM app_meta WHERE key = ?`)
-      .run("reopen_world_tree_branch_roll_v1");
+      .run("reopen_world_tree_branch_roll_v2");
     db.reopenWorldTreeBranchRollOnce(db.ensureDb());
     const restored = db.getItemById(branch.id)!;
     assert.equal(restored.status, "rolling");
     assert.equal(restored.winnerMemberId, null);
     assert.equal(restored.soldPrice, null);
+    assert.equal(restored.balanceApplied, null);
+    assert.equal(restored.currentPrice, 200);
     assert.equal(restored.rollEndsAt, restored.endsAt);
+    assert.equal(restored.endsAt, opened.endsAt);
     assert.ok(new Date(restored.rollEndsAt!).getTime() > Date.now() + 20 * 60 * 1000);
+    assert.equal(db.getMemberBalance(first.id)?.amount, balanceBefore - 15);
     const history = db
       .ensureDb()
       .prepare(
@@ -377,6 +440,34 @@ async function main() {
       )
       .get(branch.id) as { count: number };
     assert.equal(history.count, 0);
+    const keptRoll = db
+      .ensureDb()
+      .prepare(
+        `SELECT COUNT(*) as count FROM auction_price_cap_rolls WHERE item_id = ?`,
+      )
+      .get(branch.id) as { count: number };
+    assert.equal(keptRoll.count, 1);
+    const keptPayment = db
+      .ensureDb()
+      .prepare(`SELECT amount FROM member_balance_payments WHERE id = ?`)
+      .get(Number(otherPayment.lastInsertRowid)) as { amount: number };
+    assert.equal(keptPayment.amount, 15);
+    const otherAfter = db.getItemById(otherLot.id)!;
+    assert.equal(otherAfter.status, otherBefore.status);
+    assert.equal(otherAfter.currentPrice, otherBefore.currentPrice);
+    assert.equal(otherAfter.endsAt, otherBefore.endsAt);
+    assert.equal(otherAfter.winnerMemberId, otherBefore.winnerMemberId);
+    const sessionAfter = db.getSessionById(treeSession.id)!;
+    assert.equal(sessionAfter.status, "live");
+    assert.equal(sessionAfter.endsAt, sessionBefore.endsAt);
+    const dividendFlag = db
+      .ensureDb()
+      .prepare(`SELECT dividends_calculated as flag FROM auction_sessions WHERE id = ?`)
+      .get(treeSession.id) as { flag: number };
+    assert.equal(dividendFlag.flag, 0);
+    const creditAfter = db.getItemById(creditItem.id)!;
+    assert.equal(creditAfter.status, "sold");
+    assert.equal(creditAfter.soldPrice, 1000);
 
     console.log("price cap roll ok");
   } finally {

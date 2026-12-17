@@ -568,11 +568,12 @@ function seedIfEmpty(database: Database.Database) {
 
 /**
  * The live 世界树树枝 lot was closed by the short price-cap timer.
- * Put it back on the auction clock when that clock is still in the future.
- * A roll of 100 is a real win and stays sold.
+ * The session itself is still running. Put only that lot back on its own
+ * auction clock, and undo only that lot's sale and balance spend.
+ * A roll of 100 is a real win and stays sold. Other lots are left alone.
  */
 export function reopenWorldTreeBranchRollOnce(database: Database.Database) {
-  const key = "reopen_world_tree_branch_roll_v1";
+  const key = "reopen_world_tree_branch_roll_v2";
   const done = database
     .prepare(`SELECT value FROM app_meta WHERE key = ?`)
     .get(key) as { value: string } | undefined;
@@ -581,14 +582,13 @@ export function reopenWorldTreeBranchRollOnce(database: Database.Database) {
   const rows = database
     .prepare(
       `SELECT i.id, i.session_id, i.status, i.ends_at, i.roll_ends_at,
-              s.status as session_status, s.ends_at as session_ends_at,
-              s.dividends_calculated
+              s.ends_at as session_ends_at
        FROM auction_items i
        JOIN auction_sessions s ON s.id = i.session_id
        WHERE trim(i.name) = '世界树树枝'
          AND i.price_cap IS NOT NULL
          AND COALESCE(i.quality, '') != 'special_pink'
-         AND s.status IN ('live', 'ended')`,
+         AND s.status = 'live'`,
     )
     .all() as Array<{
     id: number;
@@ -596,13 +596,10 @@ export function reopenWorldTreeBranchRollOnce(database: Database.Database) {
     status: string;
     ends_at: string | null;
     roll_ends_at: string | null;
-    session_status: string;
     session_ends_at: string | null;
-    dividends_calculated: number;
   }>;
 
   const now = Date.now();
-  const relive: number[] = [];
   const tx = database.transaction(() => {
     for (const row of rows) {
       const endMs = resolveItemEndMs(row.ends_at, row.session_ends_at);
@@ -620,7 +617,9 @@ export function reopenWorldTreeBranchRollOnce(database: Database.Database) {
         const rollMs = parseEndMs(row.roll_ends_at);
         if (rollMs != null && rollMs + 1000 < endMs) {
           database
-            .prepare(`UPDATE auction_items SET roll_ends_at = ? WHERE id = ?`)
+            .prepare(
+              `UPDATE auction_items SET roll_ends_at = ? WHERE id = ? AND status = 'rolling'`,
+            )
             .run(auctionEnd, row.id);
           database
             .prepare(
@@ -673,36 +672,6 @@ export function reopenWorldTreeBranchRollOnce(database: Database.Database) {
         )
         .run(latest?.sold_price ?? null, nameKey);
 
-      if (row.session_status === "ended") {
-        database
-          .prepare(
-            `UPDATE auction_sessions
-             SET status = 'live', current_item_id = NULL
-             WHERE id = ? AND status = 'ended'`,
-          )
-          .run(row.session_id);
-        database
-          .prepare(
-            `UPDATE auction_items
-             SET status = 'pending', closed_at = NULL
-             WHERE session_id = ? AND status = 'cancelled'`,
-          )
-          .run(row.session_id);
-        if (row.dividends_calculated) {
-          database
-            .prepare(
-              `DELETE FROM auction_dividend_entries WHERE session_id = ?`,
-            )
-            .run(row.session_id);
-          database
-            .prepare(
-              `UPDATE auction_sessions SET dividends_calculated = 0 WHERE id = ?`,
-            )
-            .run(row.session_id);
-        }
-        relive.push(row.session_id);
-      }
-
       database
         .prepare(
           `INSERT INTO auction_events (session_id, kind, message) VALUES (?, 'item', ?)`,
@@ -721,10 +690,6 @@ export function reopenWorldTreeBranchRollOnce(database: Database.Database) {
       .run(key, new Date().toISOString());
   });
   tx();
-
-  for (const sessionId of relive) {
-    activateAllPendingItems(sessionId);
-  }
 }
 
 function ensureColumn(
