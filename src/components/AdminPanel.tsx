@@ -21,7 +21,18 @@ export function AdminPanel({
   const [renamingId, setRenamingId] = useState<number | null>(null);
   const [renameValue, setRenameValue] = useState("");
   const [renaming, setRenaming] = useState(false);
+  const [query, setQuery] = useState("");
+  const [grantingId, setGrantingId] = useState<number | null>(null);
 
+  const needle = query.trim();
+  const matches = (member: Member) =>
+    !needle || member.name.includes(needle);
+  const activeMembers = members.filter(
+    (m) => m.status !== "exited" && matches(m),
+  );
+  const clearedMembers = members.filter(
+    (m) => m.status === "exited" && matches(m),
+  );
   const activeCount = members.filter((m) => m.status !== "exited").length;
   const clearedCount = members.length - activeCount;
 
@@ -159,6 +170,40 @@ export function AdminPanel({
     }
   }
 
+  async function setBossTimerAdmin(
+    id: number,
+    memberName: string,
+    enabled: boolean,
+  ) {
+    setError("");
+    setMessage("");
+    setGrantingId(id);
+    try {
+      const res = await fetch("/api/admin/members", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id, action: "bossTimerAdmin", enabled }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setError(
+          typeof data.error === "string" ? data.error : "权限设置失败",
+        );
+        return;
+      }
+      setMessage(
+        enabled
+          ? `「${memberName}」已设为 BOSS 时间表管理员`
+          : `已取消「${memberName}」的 BOSS 时间表管理员`,
+      );
+      await refresh();
+    } catch {
+      setError("网络错误，权限设置失败");
+    } finally {
+      setGrantingId(null);
+    }
+  }
+
   async function restoreMember(id: number, memberName: string) {
     setError("");
     setMessage("");
@@ -244,41 +289,48 @@ export function AdminPanel({
           </div>
         </header>
 
-        <form
-          onSubmit={addMember}
-          className="animate-fade-up-delay mt-8 space-y-3 rounded-2xl border border-[var(--border-soft)] bg-[rgba(21,25,37,0.9)] p-4"
-        >
-          <h2 className="text-sm font-medium text-[var(--text-muted)]">
-            添加成员
-          </h2>
-          <div className="flex flex-col gap-2 sm:flex-row">
+        <section className="animate-fade-up-delay mt-8 space-y-3 rounded-2xl border border-[var(--border-soft)] bg-[rgba(21,25,37,0.9)] p-4">
+          <form onSubmit={addMember} className="space-y-3">
+            <h2 className="text-sm font-medium text-[var(--text-muted)]">
+              添加成员
+            </h2>
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <input
+                className="field"
+                placeholder="成员昵称"
+                maxLength={24}
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+              />
+              <button
+                type="submit"
+                className="btn-primary sm:max-w-[120px]"
+                disabled={loading}
+              >
+                {loading ? "..." : "添加"}
+              </button>
+            </div>
+          </form>
+          <label className="block text-sm text-[var(--text-muted)]">
+            搜索成员
             <input
-              className="field"
-              placeholder="成员昵称"
-              maxLength={24}
-              value={name}
-              onChange={(e) => setName(e.target.value)}
+              className="field mt-2"
+              placeholder="输入名字，在盟和已清退都会筛"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
             />
-            <button
-              type="submit"
-              className="btn-primary sm:max-w-[120px]"
-              disabled={loading}
-            >
-              {loading ? "..." : "添加"}
-            </button>
-          </div>
+          </label>
           {error && <p className="text-sm text-[var(--accent-crimson)]">{error}</p>}
           {message && <p className="text-sm text-emerald-400">{message}</p>}
-        </form>
+        </section>
 
         <section className="animate-fade-up-delay-2 mt-6 overflow-hidden rounded-2xl border border-[var(--border-soft)] bg-[rgba(21,25,37,0.9)]">
           <div className="border-b border-[var(--border-soft)] px-4 py-3 text-sm text-[var(--text-muted)]">
             在盟 {activeCount} 人
+            {needle ? ` · 匹配 ${activeMembers.length} 人` : ""}
           </div>
           <ul className="divide-y divide-[var(--border-soft)]">
-            {members
-              .filter((m) => m.status !== "exited")
-              .map((member) => (
+            {activeMembers.map((member) => (
                 <li
                   key={member.id}
                   className="flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
@@ -323,12 +375,40 @@ export function AdminPanel({
                         <p className="font-medium">{member.name}</p>
                         <p className="mt-0.5 text-xs text-[var(--text-muted)]">
                           {member.hasPassword ? "已设密码" : "未设密码"}
+                          {member.bossTimerAdmin ? " · BOSS时间表管理员" : ""}
                         </p>
                       </>
                     )}
                   </div>
                   {renamingId !== member.id && (
                     <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        aria-pressed={member.bossTimerAdmin}
+                        className="btn-ghost whitespace-nowrap text-sm"
+                        style={
+                          member.bossTimerAdmin
+                            ? {
+                                borderColor: "#e3c56a",
+                                color: "#2a1c08",
+                                background:
+                                  "linear-gradient(180deg, #ffe7a8, #e3c56a 55%, #a8842a)",
+                              }
+                            : undefined
+                        }
+                        disabled={grantingId === member.id}
+                        onClick={() =>
+                          void setBossTimerAdmin(
+                            member.id,
+                            member.name,
+                            !member.bossTimerAdmin,
+                          )
+                        }
+                      >
+                        {member.bossTimerAdmin
+                          ? "取消BOSS表管理员"
+                          : "设为BOSS表管理员"}
+                      </button>
                       <button
                         type="button"
                         className="btn-ghost whitespace-nowrap text-sm"
@@ -354,23 +434,22 @@ export function AdminPanel({
                   )}
                 </li>
               ))}
-            {activeCount === 0 && (
+            {activeMembers.length === 0 && (
               <li className="px-4 py-6 text-sm text-[var(--text-muted)]">
-                暂无在盟成员
+                {needle ? "没有匹配的在盟成员" : "暂无在盟成员"}
               </li>
             )}
           </ul>
         </section>
 
-        {clearedCount > 0 && (
+        {(needle ? clearedMembers.length > 0 : clearedCount > 0) && (
           <section className="animate-fade-up-delay-2 mt-4 overflow-hidden rounded-2xl border border-[var(--border-soft)] bg-[rgba(21,25,37,0.9)]">
             <div className="border-b border-[var(--border-soft)] px-4 py-3 text-sm text-[var(--text-muted)]">
               已清退 {clearedCount} 人 · 仅保留历史记录，无账号
+              {needle ? ` · 匹配 ${clearedMembers.length} 人` : ""}
             </div>
             <ul className="divide-y divide-[var(--border-soft)]">
-              {members
-                .filter((m) => m.status === "exited")
-                .map((member) => (
+              {clearedMembers.map((member) => (
                   <li
                     key={member.id}
                     className="flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between"

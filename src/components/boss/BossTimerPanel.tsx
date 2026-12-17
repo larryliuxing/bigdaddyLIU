@@ -91,7 +91,7 @@ function lastMarkTitle(boss: Boss) {
 
 function BossCard({
   boss,
-  member,
+  canMark,
   onVote,
   busy,
   onOpenDrops,
@@ -100,7 +100,7 @@ function BossCard({
   now,
 }: {
   boss: Boss;
-  member: Extract<SessionUser, { type: "member" }> | null;
+  canMark: boolean;
   onVote: (bossId: number, voteType: "killed" | "not_spawned") => void;
   busy: boolean;
   onOpenDrops: (boss: Boss) => void;
@@ -268,7 +268,7 @@ function BossCard({
         <span className="boss-fact-v">{clickers.v}</span>
       </p>
 
-      {member && (
+      {canMark && (
         <div className="boss-acts">
           {pending ? (
             <>
@@ -328,12 +328,15 @@ function isTerminalVoteLog(message: string) {
 /** Member-facing BOSS timer. Admin CRUD lives under /admin/boss. */
 export function BossTimerPanel({
   member,
+  canMarkBoss = false,
   compact = false,
 }: {
   member: Extract<SessionUser, { type: "member" }> | null;
+  canMarkBoss?: boolean;
   compact?: boolean;
 }) {
   const [room, setRoom] = useState<BossRoomState | null>(null);
+  const [canMark, setCanMark] = useState(canMarkBoss);
   const [now, setNow] = useState(() => Date.now());
   const [chatInput, setChatInput] = useState("");
   const [error, setError] = useState("");
@@ -398,6 +401,9 @@ export function BossTimerPanel({
         const data = await res.json();
         if (!alive || !res.ok) return;
         setRoom(data.room);
+        if (typeof data.canMarkBoss === "boolean") {
+          setCanMark(data.canMarkBoss);
+        }
       } catch (err) {
         if ((err as Error)?.name === "AbortError") return;
       } finally {
@@ -624,7 +630,9 @@ export function BossTimerPanel({
         </header>
 
         <p className="relative z-10 mb-3 text-sm leading-relaxed text-[#f6edd4]">
-          BOSS 表靠大家一起维护。击杀了就点「已击杀」，确定没刷新就点「未刷新」。未刷新不点的话，过一段时间会自动标成未刷新。不要乱点。
+          {canMark
+            ? "你是 BOSS 时间表管理员。击杀了就点「已击杀」，确定没刷新就点「未刷新」。未刷新不点的话，过一段时间会自动标成未刷新。不要乱点。"
+            : "已击杀和未刷新只有 BOSS 时间表管理员能点。其他人看倒计时和掉落就行。倒计时结束后一直没人点，过一会儿会自动记成未刷新。"}
         </p>
 
         {error && (
@@ -651,7 +659,7 @@ export function BossTimerPanel({
               <BossCard
                 key={boss.id}
                 boss={boss}
-                member={member}
+                canMark={canMark}
                 onVote={vote}
                 busy={busy || dropsLoading}
                 onOpenDrops={openDrops}

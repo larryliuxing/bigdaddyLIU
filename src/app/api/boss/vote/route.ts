@@ -1,6 +1,11 @@
 import { NextResponse } from "next/server";
 import { requireMemberSession } from "@/lib/auth";
-import { castBossVote, getBossRoomState, touchBossPresence } from "@/lib/db";
+import {
+  castBossVote,
+  getBossRoomState,
+  memberCanMarkBoss,
+  touchBossPresence,
+} from "@/lib/db";
 import type { BossVoteType } from "@/lib/types";
 
 export const runtime = "nodejs";
@@ -9,6 +14,13 @@ export async function POST(request: Request) {
   const member = await requireMemberSession();
   if (!member) {
     return NextResponse.json({ error: "请先选择身份登录" }, { status: 401 });
+  }
+
+  if (!memberCanMarkBoss(member.id)) {
+    return NextResponse.json(
+      { error: "没有 BOSS 时间表管理员权限" },
+      { status: 403 },
+    );
   }
 
   touchBossPresence(member.id, member.name);

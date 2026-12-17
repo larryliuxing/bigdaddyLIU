@@ -106,6 +106,7 @@ export function ensureDb(): Database.Database {
       role TEXT NOT NULL DEFAULT 'normal',
       status TEXT NOT NULL DEFAULT 'active',
       password_hash TEXT,
+      boss_timer_admin INTEGER NOT NULL DEFAULT 0,
       created_at TEXT NOT NULL DEFAULT (datetime('now')),
       exited_at TEXT
     );
@@ -486,6 +487,12 @@ function seedIfEmpty(database: Database.Database) {
   ensureColumn(database, "members", "exited_at", "TEXT");
   ensureColumn(database, "members", "balance_note", "TEXT");
   ensureColumn(database, "members", "balance_note_account", "TEXT");
+  ensureColumn(
+    database,
+    "members",
+    "boss_timer_admin",
+    "INTEGER NOT NULL DEFAULT 0",
+  );
   replaceGuildRosterOnce(database);
 
   ensureColumn(database, "bosses", "drops_image", "TEXT");
@@ -1177,13 +1184,14 @@ function toMember(row: MemberRow): Member {
     role: row.role,
     status: row.status === "exited" ? "exited" : "active",
     hasPassword: Boolean(row.password_hash),
+    bossTimerAdmin: Number(row.boss_timer_admin) === 1,
     createdAt: row.created_at,
     exitedAt: row.exited_at ?? null,
   };
 }
 
 const MEMBER_SELECT =
-  "SELECT id, name, role, COALESCE(status, 'active') as status, password_hash, created_at, exited_at FROM members";
+  "SELECT id, name, role, COALESCE(status, 'active') as status, password_hash, COALESCE(boss_timer_admin, 0) as boss_timer_admin, created_at, exited_at FROM members";
 
 export function listMembers(options?: {
   includeExited?: boolean;
@@ -1344,6 +1352,27 @@ export function markMemberExited(id: number): boolean {
   });
   tx();
   return true;
+}
+
+/** Only an active member with this flag may mark a boss killed or missed. */
+export function memberCanMarkBoss(id: number): boolean {
+  const row = getMemberById(id);
+  return Boolean(
+    row && row.status !== "exited" && Number(row.boss_timer_admin) === 1,
+  );
+}
+
+export function setMemberBossTimerAdmin(
+  id: number,
+  enabled: boolean,
+): Member | null {
+  const current = getMemberById(id);
+  if (!current || current.status === "exited") return null;
+  ensureDb()
+    .prepare("UPDATE members SET boss_timer_admin = ? WHERE id = ?")
+    .run(enabled ? 1 : 0, id);
+  const row = getMemberById(id);
+  return row ? toMember(row) : null;
 }
 
 export function restoreMember(id: number): boolean {
