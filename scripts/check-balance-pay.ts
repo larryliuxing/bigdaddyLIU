@@ -17,11 +17,14 @@ async function main() {
     createAuctionItem,
     createDraftSession,
     createMember,
+    endAuctionSession,
     ensureDb,
     getItemById,
     getMemberBalance,
     listMemberBalanceLedger,
+    placeBid,
     settleMemberBalance,
+    startAuctionSession,
   } = await import("../src/lib/db");
 
   const payer = createMember("抵扣甲");
@@ -72,35 +75,17 @@ async function main() {
     dividendMemberIds: [other.id],
   });
 
-  const spent = applyWinnerBalance({
-    memberId: payer.id,
-    auctionSessionId: sale.id,
-    itemId: first.id,
-    price: 400,
-  });
-  assert.equal(spent, 400);
-  assert.equal(getItemById(first.id)?.balanceApplied, 400);
-  assert.equal(getMemberBalance(payer.id)?.amount, 75);
-
-  const rest = applyWinnerBalance({
-    memberId: payer.id,
-    auctionSessionId: sale.id,
-    itemId: second.id,
-    price: 400,
-  });
-  assert.equal(rest, 75);
-  assert.equal(getItemById(second.id)?.balanceApplied, 75);
-  assert.equal(getMemberBalance(payer.id)?.amount, 0);
   assert.equal(
     applyWinnerBalance({
       memberId: payer.id,
       auctionSessionId: sale.id,
-      itemId: second.id,
+      itemId: first.id,
       price: 400,
     }),
-    75,
+    0,
   );
-  assert.equal(getMemberBalance(payer.id)?.amount, 0);
+  assert.equal(getItemById(first.id)?.balanceApplied, null);
+  assert.equal(getMemberBalance(payer.id)?.amount, 475);
 
   const old = createDraftSession({ taxRate: 0.05 });
   ensureDb()
@@ -146,7 +131,7 @@ async function main() {
     .prepare(`UPDATE auction_sessions SET status = 'ended' WHERE id = ?`)
     .run(again.id);
   calculateDividends(again.id);
-  assert.equal(getMemberBalance(payer.id)?.amount, 190);
+  assert.equal(getMemberBalance(payer.id)?.amount, 665);
   settleMemberBalance(payer.id, "管理员");
   assert.equal(getMemberBalance(payer.id)?.amount, 0);
 
@@ -154,13 +139,11 @@ async function main() {
   const signed = ledger.map((entry) => `${entry.kind}:${entry.amount}`);
   assert.ok(signed.includes("dividend:475"));
   assert.ok(signed.includes("dividend:190"));
-  assert.ok(signed.includes("offset:-475"));
-  assert.ok(signed.includes("settle:-190"));
-  const offsets = ledger.filter((entry) => entry.kind === "offset");
-  assert.equal(offsets.length, 1);
-  assert.equal(offsets[0]?.title, "拍卖抵扣");
-  assert.equal(offsets[0]?.detail, null);
-  assert.match(offsets[0]?.label ?? "", /12月27日/);
+  assert.ok(signed.includes("settle:-665"));
+  assert.equal(
+    ledger.filter((entry) => entry.kind === "offset").length,
+    0,
+  );
   assert.equal(
     Math.round(
       ledger.reduce((sum, entry) => sum + entry.amount, 0) * 100,
@@ -174,6 +157,30 @@ async function main() {
   );
   assert.equal(otherLedger[0]?.title, "拍卖分红转入");
   assert.equal(otherLedger[0]?.items[0]?.itemName, "分红刃");
+
+  const live = createDraftSession({
+    taxRate: 0.05,
+    durationMinutes: 30,
+  });
+  const lot = createAuctionItem({
+    sessionId: live.id,
+    name: "当场分红",
+    quality: "gold",
+    startPrice: 100,
+    bidIncrement: 10,
+    dividendMemberIds: [payer.id, other.id],
+  });
+  startAuctionSession(live.id, { forceNow: true });
+  placeBid({
+    sessionId: live.id,
+    itemId: lot.id,
+    memberId: payer.id,
+    amount: 100,
+  });
+  endAuctionSession(live.id);
+  assert.equal(getItemById(lot.id)?.balanceApplied, null);
+  assert.equal(getMemberBalance(payer.id)?.amount, 47.5);
+  assert.equal(getMemberBalance(other.id)?.amount, 522.5);
 
   console.log("check-balance-pay: ok");
 }
