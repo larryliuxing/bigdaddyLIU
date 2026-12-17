@@ -10,6 +10,8 @@ export interface Member {
   role: MemberRole;
   status: MemberStatus;
   hasPassword: boolean;
+  /** May click 已击杀 / 未刷新 on the boss timer. Granted in the admin member list. */
+  bossTimerAdmin: boolean;
   createdAt: string;
   exitedAt: string | null;
 }
@@ -20,6 +22,7 @@ export interface MemberRow {
   role: MemberRole;
   status: MemberStatus;
   password_hash: string | null;
+  boss_timer_admin: number;
   created_at: string;
   exited_at: string | null;
 }

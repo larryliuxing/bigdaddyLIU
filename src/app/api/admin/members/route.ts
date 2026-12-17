@@ -7,6 +7,7 @@ import {
   renameMember,
   resetMemberPassword,
   restoreMember,
+  setMemberBossTimerAdmin,
 } from "@/lib/db";
 
 export const runtime = "nodejs";
@@ -81,6 +82,20 @@ export async function PATCH(request: Request) {
       );
     }
     return NextResponse.json({ ok: true });
+  }
+
+  if (body?.action === "bossTimerAdmin") {
+    if (typeof body.enabled !== "boolean") {
+      return NextResponse.json({ error: "请指定是否开启" }, { status: 400 });
+    }
+    const member = setMemberBossTimerAdmin(id, body.enabled);
+    if (!member) {
+      return NextResponse.json(
+        { error: "成员不存在或已清退" },
+        { status: 404 },
+      );
+    }
+    return NextResponse.json({ member });
   }
 
   if (body?.action === "rename" || typeof body?.name === "string") {

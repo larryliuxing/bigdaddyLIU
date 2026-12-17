@@ -11,6 +11,7 @@ import {
   getBossRoomState,
   getBossVoteNeed,
   listBosses,
+  memberCanMarkBoss,
   setBossVoteNeed,
   touchBossPresence,
   updateBoss,
@@ -49,6 +50,7 @@ export async function GET(request: Request) {
       ? listBosses(true, { includeImages: false })
       : undefined,
     voteNeed: getBossVoteNeed(),
+    canMarkBoss: member ? memberCanMarkBoss(member.id) : false,
   });
 }
 
