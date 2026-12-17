@@ -612,7 +612,7 @@ export function AddAuctionItemForm({
               </button>
             </div>
             <p className="text-xs leading-relaxed text-[var(--text-muted)]">
-              空着不写就是不限价。填了之后，出价到这个数就改为掷点，每人一次，先掷到 100 点的人按限价获得。
+              空着不写就是不限价。填了之后，出价到这个数就改为掷点，每人一次，跟这件的拍卖时间走，不会马上结束。最后一分钟有新掷点再加 60 秒。先掷到 100 点的人按限价获得。
             </p>
           </div>
         )}

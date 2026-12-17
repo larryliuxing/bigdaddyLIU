@@ -142,7 +142,11 @@ async function main() {
     const rolling = db.getItemById(jump.id)!;
     assert.equal(rolling.status, "rolling");
     assert.equal(rolling.currentPrice, 30);
-    assert.ok(rolling.rollEndsAt);
+    assert.equal(rolling.rollEndsAt, rolling.endsAt);
+    assert.ok(
+      new Date(rolling.rollEndsAt!).getTime() > Date.now() + 20 * 60 * 1000,
+      "限价掷点跟本场结束时间，不是一分钟",
+    );
     assert.throws(
       () =>
         db.placeBid({
@@ -233,6 +237,22 @@ async function main() {
       amount: 25,
     });
     assert.equal(db.getItemById(bump.id)!.status, "rolling");
+    const soon = new Date(Date.now() + 20_000).toISOString();
+    db.ensureDb()
+      .prepare(`UPDATE auction_items SET ends_at = ?, roll_ends_at = ? WHERE id = ?`)
+      .run(soon, soon, bump.id);
+    db.rollPriceCapPoints({
+      itemId: bump.id,
+      memberId: first.id,
+      random: () => 0.1,
+    });
+    const extended = db.getItemById(bump.id)!;
+    assert.equal(extended.status, "rolling");
+    assert.ok(
+      new Date(extended.rollEndsAt!).getTime() > Date.now() + 45_000,
+      "最后一分钟掷点加 60 秒",
+    );
+    assert.equal(extended.rollEndsAt, extended.endsAt);
 
     db.placeBid({
       sessionId: session.id,
@@ -311,6 +331,52 @@ async function main() {
     assert.equal(again.length, 1);
     assert.equal(again[0]?.priceCap, 30);
     assert.equal(again[0]?.status, "pending");
+
+    const treeSession = db.createDraftSession({
+      scheduledStart: null,
+      durationMinutes: 30,
+    });
+    const branch = db.createAuctionItem({
+      sessionId: treeSession.id,
+      name: "世界树树枝",
+      quality: "pink",
+      startPrice: 100,
+      bidIncrement: 50,
+      priceCap: 200,
+      dividendMemberIds: [first.id],
+    });
+    db.startAuctionSession(treeSession.id, { forceNow: true });
+    db.placeBid({
+      sessionId: treeSession.id,
+      itemId: branch.id,
+      memberId: first.id,
+      amount: 200,
+    });
+    const opened = db.getItemById(branch.id)!;
+    assert.equal(opened.status, "rolling");
+    assert.equal(opened.rollEndsAt, opened.endsAt);
+    db.ensureDb()
+      .prepare(`UPDATE auction_items SET roll_ends_at = ? WHERE id = ?`)
+      .run(new Date(Date.now() - 1000).toISOString(), branch.id);
+    db.resolvePriceCapRoll(branch.id);
+    assert.equal(db.getItemById(branch.id)!.status, "sold");
+    db.ensureDb()
+      .prepare(`DELETE FROM app_meta WHERE key = ?`)
+      .run("reopen_world_tree_branch_roll_v1");
+    db.reopenWorldTreeBranchRollOnce(db.ensureDb());
+    const restored = db.getItemById(branch.id)!;
+    assert.equal(restored.status, "rolling");
+    assert.equal(restored.winnerMemberId, null);
+    assert.equal(restored.soldPrice, null);
+    assert.equal(restored.rollEndsAt, restored.endsAt);
+    assert.ok(new Date(restored.rollEndsAt!).getTime() > Date.now() + 20 * 60 * 1000);
+    const history = db
+      .ensureDb()
+      .prepare(
+        `SELECT COUNT(*) as count FROM auction_item_sale_history WHERE item_id = ?`,
+      )
+      .get(branch.id) as { count: number };
+    assert.equal(history.count, 0);
 
     console.log("price cap roll ok");
   } finally {

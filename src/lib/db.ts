@@ -50,12 +50,13 @@ import {
   pickUnusedRoll,
   resolvePinkContest,
 } from "./auction/pink";
-import { nextBidFloor, PRICE_CAP_ROLL_SECONDS, rollDie } from "./auction/priceCap";
+import { nextBidFloor, rollDie } from "./auction/priceCap";
 import { auctionDurationError } from "./auction/duration";
 import {
   applyLastMinuteExtend,
   itemIsDue,
   laterIso,
+  parseEndMs,
   resolveItemEndMs,
 } from "./auction/itemClock";
 import { sanitizeAuctionItemImage } from "./auction/itemImage";
@@ -562,6 +563,168 @@ function seedIfEmpty(database: Database.Database) {
   database
     .prepare(`DELETE FROM auction_dividend_entries WHERE is_temporary = 1`)
     .run();
+  reopenWorldTreeBranchRollOnce(database);
+}
+
+/**
+ * The live 世界树树枝 lot was closed by the short price-cap timer.
+ * Put it back on the auction clock when that clock is still in the future.
+ * A roll of 100 is a real win and stays sold.
+ */
+export function reopenWorldTreeBranchRollOnce(database: Database.Database) {
+  const key = "reopen_world_tree_branch_roll_v1";
+  const done = database
+    .prepare(`SELECT value FROM app_meta WHERE key = ?`)
+    .get(key) as { value: string } | undefined;
+  if (done) return;
+
+  const rows = database
+    .prepare(
+      `SELECT i.id, i.session_id, i.status, i.ends_at, i.roll_ends_at,
+              s.status as session_status, s.ends_at as session_ends_at,
+              s.dividends_calculated
+       FROM auction_items i
+       JOIN auction_sessions s ON s.id = i.session_id
+       WHERE trim(i.name) = '世界树树枝'
+         AND i.price_cap IS NOT NULL
+         AND COALESCE(i.quality, '') != 'special_pink'
+         AND s.status IN ('live', 'ended')`,
+    )
+    .all() as Array<{
+    id: number;
+    session_id: number;
+    status: string;
+    ends_at: string | null;
+    roll_ends_at: string | null;
+    session_status: string;
+    session_ends_at: string | null;
+    dividends_calculated: number;
+  }>;
+
+  const now = Date.now();
+  const relive: number[] = [];
+  const tx = database.transaction(() => {
+    for (const row of rows) {
+      const endMs = resolveItemEndMs(row.ends_at, row.session_ends_at);
+      if (endMs == null || endMs <= now) continue;
+      const hundred = database
+        .prepare(
+          `SELECT 1 as ok FROM auction_price_cap_rolls
+           WHERE item_id = ? AND points = 100 LIMIT 1`,
+        )
+        .get(row.id) as { ok: number } | undefined;
+      if (hundred) continue;
+
+      const auctionEnd = new Date(endMs).toISOString();
+      if (row.status === "rolling") {
+        const rollMs = parseEndMs(row.roll_ends_at);
+        if (rollMs != null && rollMs + 1000 < endMs) {
+          database
+            .prepare(`UPDATE auction_items SET roll_ends_at = ? WHERE id = ?`)
+            .run(auctionEnd, row.id);
+          database
+            .prepare(
+              `INSERT INTO auction_events (session_id, kind, message) VALUES (?, 'item', ?)`,
+            )
+            .run(
+              row.session_id,
+              "世界树树枝的限价掷点改回跟这件的拍卖时间走，不会提前结束。",
+            );
+        }
+        continue;
+      }
+
+      if (row.status !== "sold" && row.status !== "unsold") continue;
+
+      database
+        .prepare(`DELETE FROM member_balance_payments WHERE item_id = ?`)
+        .run(row.id);
+      database
+        .prepare(`DELETE FROM auction_item_sale_history WHERE item_id = ?`)
+        .run(row.id);
+      database
+        .prepare(`DELETE FROM auction_item_dividend_lines WHERE item_id = ?`)
+        .run(row.id);
+      database
+        .prepare(
+          `UPDATE auction_items
+           SET status = 'rolling',
+               winner_member_id = NULL,
+               sold_price = NULL,
+               closed_at = NULL,
+               balance_applied = NULL,
+               current_price = price_cap,
+               roll_ends_at = ?
+           WHERE id = ?`,
+        )
+        .run(auctionEnd, row.id);
+
+      const nameKey = normalizeItemNameKey("世界树树枝");
+      const latest = database
+        .prepare(
+          `SELECT sold_price FROM auction_item_sale_history
+           WHERE item_name_key = ?
+           ORDER BY sold_at DESC, id DESC LIMIT 1`,
+        )
+        .get(nameKey) as { sold_price: number } | undefined;
+      database
+        .prepare(
+          `UPDATE auction_item_catalog SET last_sold_price = ? WHERE name_key = ?`,
+        )
+        .run(latest?.sold_price ?? null, nameKey);
+
+      if (row.session_status === "ended") {
+        database
+          .prepare(
+            `UPDATE auction_sessions
+             SET status = 'live', current_item_id = NULL
+             WHERE id = ? AND status = 'ended'`,
+          )
+          .run(row.session_id);
+        database
+          .prepare(
+            `UPDATE auction_items
+             SET status = 'pending', closed_at = NULL
+             WHERE session_id = ? AND status = 'cancelled'`,
+          )
+          .run(row.session_id);
+        if (row.dividends_calculated) {
+          database
+            .prepare(
+              `DELETE FROM auction_dividend_entries WHERE session_id = ?`,
+            )
+            .run(row.session_id);
+          database
+            .prepare(
+              `UPDATE auction_sessions SET dividends_calculated = 0 WHERE id = ?`,
+            )
+            .run(row.session_id);
+        }
+        relive.push(row.session_id);
+      }
+
+      database
+        .prepare(
+          `INSERT INTO auction_events (session_id, kind, message) VALUES (?, 'item', ?)`,
+        )
+        .run(
+          row.session_id,
+          "世界树树枝已重新打开。限价掷点跟这件的拍卖时间走，最后一分钟有新掷点再加 60 秒。",
+        );
+    }
+
+    database
+      .prepare(
+        `INSERT INTO app_meta (key, value) VALUES (?, ?)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+      )
+      .run(key, new Date().toISOString());
+  });
+  tx();
+
+  for (const sessionId of relive) {
+    activateAllPendingItems(sessionId);
+  }
 }
 
 function ensureColumn(
@@ -2698,17 +2861,23 @@ function awardPriceCapItem(
 }
 
 function beginPriceCapRoll(item: AuctionItem, cap: number): void {
+  maybeExtendItemOnBid(item.id, item.sessionId);
+  const fresh = getItemById(item.id) ?? item;
+  const session = getSessionById(item.sessionId);
+  const endMs = resolveItemEndMs(fresh.endsAt, session?.endsAt);
+  const rollEnds =
+    endMs != null ? new Date(endMs).toISOString() : fresh.endsAt ?? session?.endsAt ?? null;
   ensureDb()
     .prepare(
       `UPDATE auction_items
        SET status = 'rolling', current_price = ?, roll_ends_at = ?
        WHERE id = ? AND status = 'active'`,
     )
-    .run(cap, secondsFromNow(PRICE_CAP_ROLL_SECONDS), item.id);
+    .run(cap, rollEnds, item.id);
   addEvent(
     item.sessionId,
     "item",
-    `${item.name} 出价达到限价 ¥${cap}，开始掷 1–100 点。每人一次，先掷到 100 点的人按限价获得。`,
+    `${item.name} 出价达到限价 ¥${cap}，改为掷 1–100 点。跟这件的拍卖时间走，不会马上结束。最后一分钟有新掷点再加 60 秒。先掷到 100 点的人按限价获得。`,
   );
 }
 
@@ -2746,6 +2915,8 @@ export function rollPriceCapPoints(input: {
       return { points, item: sold ?? item };
     }
 
+    maybeExtendItemOnBid(item.id, item.sessionId);
+
     const prev = database
       .prepare(
         `SELECT MAX(points) as high FROM auction_price_cap_rolls
@@ -2770,9 +2941,11 @@ export function resolvePriceCapRoll(
   const item = getItemById(itemId);
   if (!item || item.status !== "rolling") return item;
   if (item.priceCap == null || isPinkAuction(item.quality)) return item;
-  const timedOut =
-    Boolean(item.rollEndsAt) &&
-    new Date(item.rollEndsAt!).getTime() <= Date.now();
+  const session = getSessionById(item.sessionId);
+  const endMs =
+    parseEndMs(item.rollEndsAt) ??
+    resolveItemEndMs(item.endsAt, session?.endsAt);
+  const timedOut = endMs != null && endMs <= Date.now();
   if (!force && !timedOut) return item;
 
   const rolls = listPriceCapRolls(itemId);
@@ -3392,6 +3565,17 @@ function maybeExtendItemOnBid(itemId: number, sessionId: number) {
   ensureDb()
     .prepare(`UPDATE auction_items SET ends_at = ? WHERE id = ?`)
     .run(result.endsAtIso, item.id);
+  if (
+    item.priceCap != null &&
+    !isPinkAuction(item.quality) &&
+    item.status === "rolling"
+  ) {
+    ensureDb()
+      .prepare(
+        `UPDATE auction_items SET roll_ends_at = ? WHERE id = ? AND status = 'rolling'`,
+      )
+      .run(result.endsAtIso, item.id);
+  }
 
   const sessionEnds = laterIso(session.endsAt, result.endsAtIso);
   if (sessionEnds !== session.endsAt) {
@@ -3403,7 +3587,9 @@ function maybeExtendItemOnBid(itemId: number, sessionId: number) {
   addEvent(
     session.id,
     "item",
-    `${item.name} 最后一分钟有出价，本件加时 60 秒`,
+    item.status === "rolling"
+      ? `${item.name} 最后一分钟有人掷点，本件加时 60 秒`
+      : `${item.name} 最后一分钟有出价，本件加时 60 秒`,
   );
 }
 
