@@ -104,6 +104,8 @@ export interface AuctionItem {
    * winner had nothing to spend.
    */
   balanceApplied: number | null;
+  /** Admin marked this sold lot as already handed to the winner. */
+  handedOut: boolean;
   activatedAt: string | null;
   /** Per-lot close time. Last-minute bids only push this item out. */
   endsAt: string | null;

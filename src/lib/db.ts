@@ -518,6 +518,12 @@ function seedIfEmpty(database: Database.Database) {
   ensureColumn(database, "auction_items", "roll_ends_at", "TEXT");
   ensureColumn(database, "auction_items", "ends_at", "TEXT");
   ensureColumn(database, "auction_items", "balance_applied", "REAL");
+  ensureColumn(
+    database,
+    "auction_items",
+    "handed_out",
+    "INTEGER NOT NULL DEFAULT 0",
+  );
   ensureColumn(database, "auction_items", "alliance", "TEXT");
   ensureColumn(
     database,
@@ -1615,6 +1621,7 @@ type ItemRow = {
   vote_ends_at: string | null;
   roll_ends_at: string | null;
   balance_applied?: number | null;
+  handed_out?: number;
   alliance?: string | null;
   has_image?: number;
   winner_name?: string | null;
@@ -1626,7 +1633,7 @@ const ITEM_COLUMNS = `auction_items.id, auction_items.session_id, auction_items.
   auction_items.winner_member_id, auction_items.sold_price,
   auction_items.activated_at, auction_items.ends_at, auction_items.closed_at, auction_items.bid_min,
   auction_items.bid_max, auction_items.price_cap, auction_items.vote_ends_at, auction_items.roll_ends_at,
-  auction_items.balance_applied, auction_items.alliance, auction_items.has_image`;
+  auction_items.balance_applied, auction_items.handed_out, auction_items.alliance, auction_items.has_image`;
 
 function toSession(row: SessionRow): AuctionSession {
   return {
@@ -1700,6 +1707,7 @@ function toItem(
     soldPrice: row.sold_price,
     balanceApplied:
       row.balance_applied == null ? null : roundMoney(Number(row.balance_applied)),
+    handedOut: Number(row.handed_out) === 1,
     activatedAt: row.activated_at,
     endsAt: row.ends_at ?? null,
     closedAt: row.closed_at,
@@ -2371,6 +2379,19 @@ export function getItemById(
   return row
     ? toItem(row, { includeImages, winnerName: row.winner_name ?? null })
     : null;
+}
+
+/** Toggle whether a sold lot has been handed to its winner. */
+export function setItemHandedOut(
+  itemId: number,
+  handedOut: boolean,
+): AuctionItem | null {
+  const current = getItemById(itemId);
+  if (!current || current.status !== "sold") return null;
+  ensureDb()
+    .prepare(`UPDATE auction_items SET handed_out = ? WHERE id = ?`)
+    .run(handedOut ? 1 : 0, itemId);
+  return getItemById(itemId);
 }
 
 function auctionItemImagePath(itemId: number) {

@@ -14,6 +14,7 @@ import {
   listItems,
   mapPriceStatsByNames,
   normalizeItemNameKey,
+  setItemHandedOut,
   updateAuctionItem,
 } from "@/lib/db";
 import type { ItemQuality } from "@/lib/types";
@@ -211,6 +212,17 @@ export async function PATCH(request: Request) {
   const existing = id ? getItemById(id) : null;
   if (!existing) {
     return NextResponse.json({ error: "拍品不存在" }, { status: 404 });
+  }
+
+  if (body?.action === "handedOut") {
+    const item = setItemHandedOut(existing.id, Boolean(body.handedOut));
+    if (!item) {
+      return NextResponse.json(
+        { error: "只有已成交的拍品可以标记已发或未发" },
+        { status: 400 },
+      );
+    }
+    return NextResponse.json({ item });
   }
 
   const name = String(body?.name ?? existing.name).trim();

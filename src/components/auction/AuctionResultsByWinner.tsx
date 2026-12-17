@@ -1,5 +1,6 @@
 "use client";
 
+import type { ReactNode } from "react";
 import type { AuctionItem } from "@/lib/types";
 import {
   auctionItemStatusLabel,
@@ -21,11 +22,13 @@ export function AuctionResultsByWinner({
   title = "拍品结果",
   highlightMemberId = null,
   onOpenItem,
+  itemExtra,
 }: {
   items: AuctionItem[];
   title?: string;
   highlightMemberId?: number | null;
   onOpenItem: (payload: AuctionItemViewerPayload) => void;
+  itemExtra?: (item: AuctionItem) => ReactNode;
 }) {
   const { winners, unsold } = groupAuctionResultsByWinner(items);
 
@@ -102,6 +105,7 @@ export function AuctionResultsByWinner({
                   key={item.id}
                   item={item}
                   onOpenItem={onOpenItem}
+                  extra={itemExtra?.(item)}
                 />
               ))}
             </ul>
@@ -123,6 +127,7 @@ export function AuctionResultsByWinner({
                 item={item}
                 unsold
                 onOpenItem={onOpenItem}
+                extra={itemExtra?.(item)}
               />
             ))}
           </ul>
@@ -136,10 +141,12 @@ function ResultItemRow({
   item,
   unsold = false,
   onOpenItem,
+  extra,
 }: {
   item: AuctionItem;
   unsold?: boolean;
   onOpenItem: (payload: AuctionItemViewerPayload) => void;
+  extra?: ReactNode;
 }) {
   const price = Number(item.soldPrice);
   const hasPrice = Number.isFinite(price) && price > 0;
@@ -175,12 +182,15 @@ function ResultItemRow({
           <AllianceTag alliance={item.alliance} />
         </span>
       </div>
-      <span className="shrink-0 tabular-nums text-[var(--text-muted)]">
-        {unsold
-          ? auctionItemStatusLabel(item.status)
-          : hasPrice
-            ? formatAuctionYuan(price)
-            : auctionItemStatusLabel(item.status)}
+      <span className="flex shrink-0 items-center gap-3">
+        <span className="tabular-nums text-[var(--text-muted)]">
+          {unsold
+            ? auctionItemStatusLabel(item.status)
+            : hasPrice
+              ? formatAuctionYuan(price)
+              : auctionItemStatusLabel(item.status)}
+        </span>
+        {extra}
       </span>
     </li>
   );
