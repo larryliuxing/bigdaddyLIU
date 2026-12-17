@@ -33,6 +33,7 @@ function item(
     priceCap: null,
     voteEndsAt: null,
     rollEndsAt: null,
+    handedOut: false,
     ...partial,
   };
 }

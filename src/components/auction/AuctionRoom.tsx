@@ -191,6 +191,10 @@ export function AuctionRoom({
   >({});
   const [biddingId, setBiddingId] = useState<number | null>(null);
   const [pinkBusy, setPinkBusy] = useState<number | null>(null);
+  const [rollConfirm, setRollConfirm] = useState<{
+    id: number;
+    name: string;
+  } | null>(null);
   const [viewer, setViewer] = useState<AuctionItemViewerPayload | null>(null);
   const [hallFilter, setHallFilter] = useState<AuctionHallFilter>("all");
   const [starredIds, setStarredIds] = useState<number[]>([]);
@@ -733,7 +737,8 @@ export function AuctionRoom({
                       setError("登录后可以掷点");
                       return;
                     }
-                    rollPink(item.id);
+                    if (item.myRollPoints != null) return;
+                    setRollConfirm({ id: item.id, name: item.name });
                   }}
                 >
                   {item.myRollPoints != null ? (
@@ -1039,7 +1044,9 @@ export function AuctionRoom({
                               className="rounded-xl bg-[#e23d4a] px-5 py-3 text-sm font-semibold disabled:opacity-50"
                               style={BID_BUTTON}
                               disabled={pinkBusy === item.id}
-                              onClick={() => rollPink(item.id)}
+                              onClick={() =>
+                                setRollConfirm({ id: item.id, name: item.name })
+                              }
                             >
                               {pinkBusy === item.id ? "掷点中…" : "掷点"}
                             </button>
@@ -1111,6 +1118,62 @@ export function AuctionRoom({
             </div>
           ))}
         </div>
+
+        {rollConfirm && (
+          <div
+            className="fixed inset-0 z-[70] flex items-center justify-center px-4"
+            style={{ background: "rgba(0,0,0,0.62)" }}
+            onClick={() => setRollConfirm(null)}
+          >
+            <div
+              className="w-full max-w-sm rounded-2xl p-5"
+              style={{
+                background: "#161b28",
+                border: "1px solid rgba(227,197,106,0.45)",
+                boxShadow: "0 18px 50px rgba(0,0,0,0.45)",
+              }}
+              onClick={(event) => event.stopPropagation()}
+            >
+              <p className="text-base font-semibold" style={{ color: "#fff6df" }}>
+                确认掷点
+              </p>
+              <p className="mt-2 text-sm" style={{ color: "#efe6d4" }}>
+                确定要给「{rollConfirm.name}」掷 1–100 点？每人只能掷一次，掷出后不能改。
+              </p>
+              <div className="mt-4 flex justify-end gap-2">
+                <button
+                  type="button"
+                  className="rounded-xl px-4 py-2 text-sm"
+                  style={{
+                    border: "1px solid #9aa3b5",
+                    background: "#232a3a",
+                    color: "#f3f4f8",
+                  }}
+                  onClick={() => setRollConfirm(null)}
+                >
+                  取消
+                </button>
+                <button
+                  type="button"
+                  className="rounded-xl px-4 py-2 text-sm font-semibold"
+                  style={{
+                    border: "1px solid #e3c56a",
+                    background:
+                      "linear-gradient(180deg, #ffe7a8, #e3c56a 55%, #a8842a)",
+                    color: "#2a1c08",
+                  }}
+                  onClick={() => {
+                    const itemId = rollConfirm.id;
+                    setRollConfirm(null);
+                    void rollPink(itemId);
+                  }}
+                >
+                  确认掷点
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
 
         {viewer && (
           <AuctionItemLightbox

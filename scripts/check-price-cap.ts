@@ -468,6 +468,11 @@ async function main() {
     const creditAfter = db.getItemById(creditItem.id)!;
     assert.equal(creditAfter.status, "sold");
     assert.equal(creditAfter.soldPrice, 1000);
+    assert.equal(creditAfter.handedOut, false);
+    assert.equal(db.setItemHandedOut(creditItem.id, true)?.handedOut, true);
+    assert.equal(db.setItemHandedOut(creditItem.id, false)?.handedOut, false);
+    assert.equal(db.setItemHandedOut(branch.id, true), null);
+    assert.equal(db.getItemById(otherLot.id)?.handedOut, false);
 
     console.log("price cap roll ok");
   } finally {

@@ -37,6 +37,7 @@ import {
   type AuctionItemViewerPayload,
 } from "./AuctionItemImage";
 import { ItemPriceStatsLine } from "./ItemPriceStatsLine";
+import { AuctionResultsByWinner } from "./AuctionResultsByWinner";
 import { mergeAuctionRoom } from "@/lib/auction/mergeRoom";
 import {
   CopyPreviousParticipantsButton,
@@ -121,6 +122,7 @@ export function AuctionManagePanel({
   const [reTime, setReTime] = useState("15:00");
   const [reDuration, setReDuration] = useState(30);
   const [reauctionIds, setReauctionIds] = useState<number[]>([]);
+  const [handingId, setHandingId] = useState<number | null>(null);
 
   const syncEditFields = useCallback((nextRoom: AuctionRoomState | null) => {
     const session = nextRoom?.session;
@@ -550,6 +552,69 @@ export function AuctionManagePanel({
       setError("网络错误");
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function toggleHanded(item: AuctionItem) {
+    if (item.status !== "sold" || handingId != null) return;
+    const next = !item.handedOut;
+    setError("");
+    setHandingId(item.id);
+    setRoom((prev) => {
+      if (!prev) return prev;
+      const patch = (row: AuctionItem) =>
+        row.id === item.id ? { ...row, handedOut: next } : row;
+      return {
+        ...prev,
+        items: prev.items.map(patch),
+        activeItems: prev.activeItems.map(patch),
+        activeItem: prev.activeItem ? patch(prev.activeItem) : null,
+      };
+    });
+    try {
+      const res = await fetch("/api/auction/items", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: item.id,
+          action: "handedOut",
+          handedOut: next,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || "发放状态没有改成");
+        setRoom((prev) => {
+          if (!prev) return prev;
+          const patch = (row: AuctionItem) =>
+            row.id === item.id ? { ...row, handedOut: item.handedOut } : row;
+          return {
+            ...prev,
+            items: prev.items.map(patch),
+            activeItems: prev.activeItems.map(patch),
+            activeItem: prev.activeItem ? patch(prev.activeItem) : null,
+          };
+        });
+        return;
+      }
+      const saved = data.item as AuctionItem | undefined;
+      if (saved) {
+        setRoom((prev) => {
+          if (!prev) return prev;
+          const patch = (row: AuctionItem) =>
+            row.id === saved.id ? { ...row, handedOut: saved.handedOut } : row;
+          return {
+            ...prev,
+            items: prev.items.map(patch),
+            activeItems: prev.activeItems.map(patch),
+            activeItem: prev.activeItem ? patch(prev.activeItem) : null,
+          };
+        });
+      }
+    } catch {
+      setError("网络错误");
+    } finally {
+      setHandingId(null);
     }
   }
 
@@ -1005,6 +1070,44 @@ export function AuctionManagePanel({
                   void loadDetail(selectedId);
                 }}
               />
+            )}
+
+            {session?.status === "ended" && items.length > 0 && (
+              <div className="mt-5">
+                <AuctionResultsByWinner
+                  items={items}
+                  title="拍品结果"
+                  onOpenItem={(payload) => setViewer(payload)}
+                  itemExtra={(item) =>
+                    item.status === "sold" ? (
+                      <button
+                        type="button"
+                        aria-pressed={item.handedOut}
+                        disabled={handingId === item.id}
+                        className="rounded-lg px-3 py-1.5 text-xs font-semibold"
+                        style={
+                          item.handedOut
+                            ? {
+                                border: "1px solid #e3c56a",
+                                color: "#2a1c08",
+                                background:
+                                  "linear-gradient(180deg, #ffe7a8, #e3c56a 55%, #a8842a)",
+                              }
+                            : {
+                                border: "1px solid #8d6a32",
+                                color: "#f3e2b0",
+                                background:
+                                  "linear-gradient(180deg, #3a3122, #241c12)",
+                              }
+                        }
+                        onClick={() => void toggleHanded(item)}
+                      >
+                        {item.handedOut ? "已发" : "未发"}
+                      </button>
+                    ) : null
+                  }
+                />
+              </div>
             )}
 
             <section className="mt-5 overflow-hidden rounded-2xl border border-[var(--border-soft)] bg-[rgba(18,22,34,0.95)]">
