@@ -993,7 +993,7 @@ export function AuctionRoom({
                       {capRoll && (
                         <div className="mt-2 space-y-1">
                           <p className="text-sm text-[var(--accent-gold)]">
-                            已到限价 ¥{item.priceCap}，再出价会失败。点骰子掷 1–100 点，每人一次。
+                            已到限价 ¥{item.priceCap}，再出价会失败。点骰子掷 1–100 点，每人一次，跟这件的拍卖时间走。最后一分钟有新掷点再加 60 秒。先掷到 100 点按限价获得。
                             {item.remainingSeconds != null
                               ? ` · 剩余 ${formatCountdown(item.remainingSeconds)}`
                               : ""}

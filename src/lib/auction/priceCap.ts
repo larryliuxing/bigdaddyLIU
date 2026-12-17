@@ -1,6 +1,3 @@
-/** How long a price-cap roll stays open when nobody rolls 100. */
-export const PRICE_CAP_ROLL_SECONDS = 90;
-
 /**
  * Lowest bid the room should offer. A bid may jump straight to the cap.
  * When the normal increment would pass the cap, the next bid is the cap.
