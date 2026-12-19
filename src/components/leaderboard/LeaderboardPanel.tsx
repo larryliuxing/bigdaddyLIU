@@ -140,6 +140,8 @@ export function LeaderboardPanel({
   const [powerTop, setPowerTop] = useState<number | null>(null);
   const [combatPower, setCombatPower] = useState<number | null>(null);
   const [profession, setProfession] = useState<string | null>(null);
+  const [exampleStamp, setExampleStamp] = useState(0);
+  const [examples, setExamples] = useState({ power: false, name: false });
   const [ocrPowerTopText, setOcrPowerTopText] = useState("");
   const [ocrText, setOcrText] = useState("");
   const [powerPreview, setPowerPreview] = useState<string | null>(null);
@@ -180,6 +182,22 @@ export function LeaderboardPanel({
     if (showUpload) prewarmLeaderboardOcr();
   }, [showUpload]);
 
+  useEffect(() => {
+    if (!showUpload) return;
+    let alive = true;
+    void fetch("/api/leaderboard/examples")
+      .then((res) => res.json())
+      .then((data: { power?: boolean; name?: boolean }) => {
+        if (!alive) return;
+        setExamples({ power: Boolean(data.power), name: Boolean(data.name) });
+        setExampleStamp(Date.now());
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [showUpload]);
+
   function resetNameState() {
     setOcrNameText("");
     setNamePreview(null);
@@ -217,7 +235,7 @@ export function LeaderboardPanel({
     sourceFileRef.current = file;
     setImageData(compressed);
     setImageSource(compressed);
-    setStatus("请框选左上角战力数字（剑标旁边，4–6 位）");
+    setStatus("请在截图上框选战斗力数字（4–6 位）");
   }
 
   function onBoxPointerDown(e: React.PointerEvent<HTMLImageElement>) {
@@ -276,7 +294,7 @@ export function LeaderboardPanel({
           setCombatPower(null);
           setStatus(
             powerOcr.error ||
-              "未识别到 4–6 位战力，请把框套在左上角战力数字上再框一次",
+              "未识别到 4–6 位战力，请把框套在战斗力数字上再框一次",
           );
           return;
         }
@@ -297,6 +315,7 @@ export function LeaderboardPanel({
       const nameOcr = await recognizeNameInRect(
         sourceFileRef.current ?? imageSource,
         box,
+        member.name,
       );
       setOcrNameText(nameOcr.nameText);
       setNamePreview(nameOcr.previewDataUrl);
@@ -320,7 +339,7 @@ export function LeaderboardPanel({
         );
       } else {
         setClickStep("power");
-        setStatus("名字已确认，但战力未识别，请先框选左上角战力数字");
+        setStatus("名字已确认，但战力未识别，请先框选战斗力数字");
       }
     } catch (err) {
       const message = err instanceof Error ? err.message : "";
@@ -334,7 +353,7 @@ export function LeaderboardPanel({
       } else {
         setStatus(
           step === "power"
-            ? "战力识别失败，请再框一次左上角战力数字"
+            ? "战力识别失败，请再框一次战斗力数字"
             : "名字识别失败，请再框一次角色名",
         );
       }
@@ -381,7 +400,7 @@ export function LeaderboardPanel({
       return;
     }
     if (!canSubmit) {
-      setError("请先框选左上角战力，再框选自己的名字通过校验");
+      setError("请先框选战斗力数字，再框选自己的名字通过校验");
       return;
     }
     setBusy(true);
@@ -548,7 +567,7 @@ export function LeaderboardPanel({
               我要上榜
             </button>
             <p className="lb-hint">
-              粘贴或上传本人战斗力截图 · 先框选左上角战力，再框选自己的名字
+              上传本人战斗力截图，按提示一步一步框选战力和名字
             </p>
           </>
         )}
@@ -593,30 +612,132 @@ export function LeaderboardPanel({
                 })}
               </div>
             </fieldset>
-            <ol className="mt-3 list-decimal space-y-1 pl-5 text-xs leading-5 text-[var(--text-muted)]">
-              <li>选择自己的职业</li>
-              <li>上传完整游戏界面截图</li>
-              <li>
-                先框选左上角战力数字（剑标旁边，仅接受 4–6 位）
-              </li>
-              <li>
-                再框选自己的名字「{member.name}」。名字前后的装饰不用管，中文对上即可；带英文时英文也要能对上，不区分大小写
-              </li>
+            <ol className="mt-3 grid gap-2">
+              {[
+                "选择自己的职业",
+                "上传完整游戏界面截图",
+                "框选战斗力数字",
+                `框选自己的名字「${member.name}」`,
+              ].map((label, index) => {
+                const stepNo = index + 1;
+                const current =
+                  (!profession && stepNo === 1) ||
+                  (Boolean(profession) && !imageData && stepNo === 2) ||
+                  (Boolean(imageData) && !powersOk && stepNo === 3) ||
+                  (Boolean(powersOk) && previewNameOk !== true && stepNo === 4);
+                const done =
+                  (stepNo === 1 && Boolean(profession)) ||
+                  (stepNo === 2 && Boolean(imageData)) ||
+                  (stepNo === 3 && powersOk === true) ||
+                  (stepNo === 4 && previewNameOk === true);
+                return (
+                  <li
+                    key={label}
+                    className={`rounded-xl border px-3 py-2 text-base font-semibold ${
+                      current
+                        ? "border-[#e8a84a] bg-[#2a2416] text-[#f6edd4]"
+                        : done
+                          ? "border-emerald-700/60 text-emerald-300"
+                          : "border-[var(--border-soft)] text-[var(--text-muted)]"
+                    }`}
+                  >
+                    {stepNo}. {label}
+                  </li>
+                );
+              })}
             </ol>
 
-            <details className="mt-3 rounded-xl border border-[var(--border-soft)] bg-[#0f1320] p-3">
-              <summary className="cursor-pointer text-sm text-[var(--text-muted)]">
-                查看识别结构示意
-              </summary>
-              <div className="mt-3">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src="/leaderboard-ocr-example.svg"
-                  alt="战力截图识别结构示意"
-                  className="w-full rounded-lg border border-[var(--border-soft)] bg-[#0b0f18]"
-                />
-              </div>
-            </details>
+            <div className="mt-4 rounded-2xl border-2 border-[#e8a84a] bg-[#2a2416] px-4 py-4">
+              <p className="text-sm font-semibold tracking-wide text-[#e8a84a]">
+                {!profession
+                  ? "第 1 步，共 4 步"
+                  : !imageData
+                    ? "第 2 步，共 4 步"
+                    : !powersOk
+                      ? "第 3 步，共 4 步"
+                      : previewNameOk === true
+                        ? "可以提交"
+                        : "第 4 步，共 4 步"}
+              </p>
+              <p className="mt-2 text-2xl font-bold leading-snug text-[#fff6df]">
+                {!profession
+                  ? "先点选你的职业"
+                  : !imageData
+                    ? "上传或粘贴本人截图"
+                    : !powersOk
+                      ? "请框住战斗力数字"
+                      : previewNameOk === true
+                        ? "战力和名字都对上了"
+                        : `请框住自己的名字「${member.name}」`}
+              </p>
+              <p className="mt-2 text-lg font-medium leading-7 text-[#f6edd4]">
+                {!profession
+                  ? "职业选好后，再上传截图。"
+                  : !imageData
+                    ? "用完整游戏界面截图。下面的示例图是管理员放的，照着框就行。"
+                    : !powersOk
+                      ? "在下面的截图上按住拖出一个框，只套住战斗力那串数字。数字是 4 到 6 位。"
+                      : previewNameOk === true
+                        ? "确认职业后，点提交上榜。"
+                        : "再拖一个框，套住蓝色的角色名。前后装饰不用管，中文对上即可；有英文时英文也要对上。"}
+              </p>
+              {!imageData && (examples.power || examples.name) && (
+                <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                  {examples.power && (
+                    <figure>
+                      <figcaption className="mb-1 text-base font-semibold text-[#fff6df]">
+                        战力要框这里
+                      </figcaption>
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={`/api/leaderboard/examples?kind=power&t=${exampleStamp}`}
+                        alt="战力框选示例"
+                        className="w-full rounded-xl border border-[#e8a84a]/50 bg-black object-contain"
+                      />
+                    </figure>
+                  )}
+                  {examples.name && (
+                    <figure>
+                      <figcaption className="mb-1 text-base font-semibold text-[#fff6df]">
+                        名字要框这里
+                      </figcaption>
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={`/api/leaderboard/examples?kind=name&t=${exampleStamp}`}
+                        alt="名字框选示例"
+                        className="w-full rounded-xl border border-[#e8a84a]/50 bg-black object-contain"
+                      />
+                    </figure>
+                  )}
+                </div>
+              )}
+              {imageData && !powersOk && examples.power && (
+                <figure className="mt-3">
+                  <figcaption className="mb-1 text-base font-semibold text-[#fff6df]">
+                    照这张示例框战力
+                  </figcaption>
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={`/api/leaderboard/examples?kind=power&t=${exampleStamp}`}
+                    alt="战力框选示例"
+                    className="max-h-72 w-full rounded-xl border border-[#e8a84a]/50 bg-black object-contain"
+                  />
+                </figure>
+              )}
+              {imageData && powersOk && previewNameOk !== true && examples.name && (
+                <figure className="mt-3">
+                  <figcaption className="mb-1 text-base font-semibold text-[#fff6df]">
+                    照这张示例框名字
+                  </figcaption>
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={`/api/leaderboard/examples?kind=name&t=${exampleStamp}`}
+                    alt="名字框选示例"
+                    className="max-h-72 w-full rounded-xl border border-[#e8a84a]/50 bg-black object-contain"
+                  />
+                </figure>
+              )}
+            </div>
 
             <div
               ref={pasteRef}
@@ -630,7 +751,7 @@ export function LeaderboardPanel({
                   <img
                     ref={shotRef}
                     src={imageData}
-                    alt="战力截图，先框选左上角战力，再框选自己的名字"
+                    alt="战力截图，先框选战斗力数字，再框选自己的名字"
                     draggable={false}
                     className={`block max-h-64 max-w-full touch-none rounded-lg object-contain ${
                       recognizing ? "opacity-70" : "cursor-crosshair"
@@ -711,7 +832,7 @@ export function LeaderboardPanel({
                   onClick={() => {
                     resetPowerState();
                     resetNameState();
-                    setStatus("请重新框选左上角战力数字（4–6 位）");
+                    setStatus("请重新框选战斗力数字（4–6 位）");
                   }}
                 >
                   重选战力
@@ -737,7 +858,7 @@ export function LeaderboardPanel({
             </div>
 
             {status && (
-              <p className="mt-2 text-sm text-[var(--text-muted)]">{status}</p>
+              <p className="mt-3 text-lg font-semibold leading-7 text-[#fff6df]">{status}</p>
             )}
             <div className="mt-2 flex flex-wrap gap-3 text-xs">
               {powersOk != null && (

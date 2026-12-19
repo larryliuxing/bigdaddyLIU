@@ -7,6 +7,7 @@ import {
   buildPowerClickPreview,
   cropNameRectForOcr,
   cropRectDataUrl,
+  enhanceLeaderboardNameJpeg,
 } from "./preprocess";
 import type { RatioRect } from "./regions";
 import {
@@ -134,7 +135,7 @@ export async function recognizePowerInRect(
       powerTopText: text,
       text,
       previewDataUrl,
-      error: "未识别到 4–6 位战力数字，请把框套在左上角战力数字上再框一次",
+      error: "未识别到 4–6 位战力数字，请把框套在战斗力数字上再框一次",
     };
   }
   return {
@@ -147,24 +148,49 @@ export async function recognizePowerInRect(
   };
 }
 
+function nameTextFrom(chunks: string[]) {
+  return uniqueJoinName(chunks) || uniqueJoin(chunks).trim();
+}
+
+async function readNamePlate(dataUrl: string, task: string) {
+  const result = await recognizeWithPaddle([dataUrl], task);
+  return [result.text, ...result.lines].filter(Boolean);
+}
+
 /**
- * Drag-box character name. Cropped from the original screenshot and grown
- * just enough to read, still one plate under 720×220.
+ * Drag-box character name. The box is cropped to the blue name line, then
+ * read with the auction name reader. A miss retries the older leaderboard
+ * reader and the auction line reader before giving up.
  */
 export async function recognizeNameInRect(
   image: File | Blob | string,
   rect: RatioRect,
+  expectedName?: string,
 ): Promise<NameOcrResult> {
   const previewDataUrl = await cropNameRectForOcr(image, rect);
-  const result = await recognizeWithPaddle(
-    [previewDataUrl],
-    "leaderboard_name",
-  );
-  const nameText =
-    uniqueJoinName([result.text, ...result.lines]) ||
-    uniqueJoin([result.text, ...result.lines]).trim();
+  const chunks: string[] = [];
+  const matched = () => {
+    const text = nameTextFrom(chunks);
+    if (expectedName) return extractDetectedName(text, expectedName).matched;
+    return text.replace(/\s+/g, "").length >= 2;
+  };
+
+  chunks.push(...(await readNamePlate(previewDataUrl, "auction_item_name")));
+  if (!matched()) {
+    chunks.push(...(await readNamePlate(previewDataUrl, "leaderboard_name")));
+  }
+  if (!matched()) {
+    chunks.push(...(await readNamePlate(previewDataUrl, "participant_names")));
+  }
+  if (!matched()) {
+    const enhanced = await enhanceLeaderboardNameJpeg(previewDataUrl);
+    if (enhanced) {
+      chunks.push(...(await readNamePlate(enhanced, "auction_item_name")));
+    }
+  }
+
   return {
-    nameText,
+    nameText: nameTextFrom(chunks),
     previewDataUrl,
   };
 }

@@ -278,12 +278,92 @@ function sharpenNamePlate(canvas: HTMLCanvasElement) {
   ctx.putImageData(out, 0, 0);
 }
 
+/** HUD character names are a saturated blue line, unlike the white title above. */
+export function hudNameBlue(r: number, g: number, b: number): boolean {
+  return b >= 140 && b >= r + 48 && g >= 55 && r <= 100 && b + 8 >= g;
+}
+
+/**
+ * Strongest blue name line inside a user box, as pixel rows of that scan.
+ * The white title and gold ornaments stay outside this band.
+ */
+export function blueNameBand(
+  data: Uint8ClampedArray,
+  width: number,
+  height: number,
+): { x: number; y: number; w: number; h: number } | null {
+  if (width < 8 || height < 8) return null;
+  const rowHits = new Int32Array(height);
+  const need = Math.max(6, Math.round(width * 0.035));
+  for (let y = 0; y < height; y += 1) {
+    let hits = 0;
+    for (let x = 0; x < width; x += 1) {
+      const i = (y * width + x) * 4;
+      if (hudNameBlue(data[i], data[i + 1], data[i + 2])) hits += 1;
+    }
+    rowHits[y] = hits;
+  }
+
+  let bestStart = -1;
+  let bestEnd = -1;
+  let bestScore = 0;
+  let start = -1;
+  let score = 0;
+  for (let y = 0; y <= height; y += 1) {
+    const on = y < height && rowHits[y] >= need;
+    if (on) {
+      if (start < 0) {
+        start = y;
+        score = 0;
+      }
+      score += rowHits[y];
+    } else if (start >= 0) {
+      if (score > bestScore) {
+        bestScore = score;
+        bestStart = start;
+        bestEnd = y - 1;
+      }
+      start = -1;
+    }
+  }
+  if (bestStart < 0 || bestEnd < bestStart) return null;
+
+  let minX = width;
+  let maxX = -1;
+  for (let y = bestStart; y <= bestEnd; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const i = (y * width + x) * 4;
+      if (!hudNameBlue(data[i], data[i + 1], data[i + 2])) continue;
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+    }
+  }
+  if (maxX <= minX) return null;
+
+  const bandH = bestEnd - bestStart + 1;
+  const padY = Math.max(2, Math.round(bandH * 0.45));
+  const padX = Math.max(3, Math.round((maxX - minX + 1) * 0.08));
+  const x0 = Math.max(0, minX - padX);
+  const y0 = Math.max(0, bestStart - padY);
+  const x1 = Math.min(width, maxX + 1 + padX);
+  const y1 = Math.min(height, bestEnd + 1 + padY);
+  if (x1 - x0 < 8 || y1 - y0 < 6) return null;
+  return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+}
+
+function namePlateJpeg(canvas: HTMLCanvasElement): string {
+  for (const quality of [0.9, 0.78, 0.64]) {
+    const url = canvas.toDataURL("image/jpeg", quality);
+    if (url.length < 480_000) return url;
+  }
+  return canvas.toDataURL("image/jpeg", 0.52);
+}
+
 /**
  * Name plate from the original screenshot.
- * The page shows a small JPEG so the tab stays light, but that JPEG smears
- * a world name that is only a few dozen pixels tall. This crops the box
- * from the original, drops non-blue padding, and grows the plate up to
- * 720×220. One small PNG is all that gets recognized.
+ * The user box stays the search area. Inside it, the blue name line is cut
+ * out and grown, then sent as one small JPEG — the same kind of plate the
+ * auction name reader already handles.
  */
 export async function cropNameRectForOcr(
   source: File | Blob | string,
@@ -303,16 +383,25 @@ export async function cropNameRectForOcr(
     const scanCtx = canvasCtx(scanCanvas);
     if (scanCtx) {
       scanCtx.drawImage(bitmap, sx, sy, sw, sh, 0, 0, scanCanvas.width, scanCanvas.height);
-      const bounds = nameGlyphBoundsRatio(
-        scanCtx.getImageData(0, 0, scanCanvas.width, scanCanvas.height).data,
-        scanCanvas.width,
-        scanCanvas.height,
-      );
-      if (bounds && bounds.w > 0.08 && bounds.h > 0.08) {
-        sx += sw * bounds.x;
-        sy += sh * bounds.y;
-        sw *= bounds.w;
-        sh *= bounds.h;
+      const pixels = scanCtx.getImageData(0, 0, scanCanvas.width, scanCanvas.height).data;
+      const band = blueNameBand(pixels, scanCanvas.width, scanCanvas.height);
+      if (band) {
+        sx += band.x / scanScale;
+        sy += band.y / scanScale;
+        sw = band.w / scanScale;
+        sh = band.h / scanScale;
+      } else {
+        const bounds = nameGlyphBoundsRatio(
+          pixels,
+          scanCanvas.width,
+          scanCanvas.height,
+        );
+        if (bounds && bounds.w > 0.08 && bounds.h > 0.08) {
+          sx += sw * bounds.x;
+          sy += sh * bounds.y;
+          sw *= bounds.w;
+          sh *= bounds.h;
+        }
       }
     }
 
@@ -336,10 +425,35 @@ export async function cropNameRectForOcr(
       canvas.height,
     );
     if (outSize.scale > 1.15) sharpenNamePlate(canvas);
-    return canvas.toDataURL("image/png");
+    return namePlateJpeg(canvas);
   } finally {
     bitmap.close?.();
   }
+}
+
+/** Dark text on white, used only when the color plate did not match the member. */
+export async function enhanceLeaderboardNameJpeg(
+  dataUrl: string,
+): Promise<string | null> {
+  const img = await loadImageElement(dataUrl);
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(8, img.naturalWidth || img.width);
+  canvas.height = Math.max(8, img.naturalHeight || img.height);
+  const ctx = canvasCtx(canvas);
+  if (!ctx) return null;
+  ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+  const image = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  const d = image.data;
+  for (let i = 0; i < d.length; i += 4) {
+    const ink = hudNameBlue(d[i], d[i + 1], d[i + 2]) || nameGlyphScore(d[i], d[i + 1], d[i + 2]) >= 28;
+    const v = ink ? 0 : 255;
+    d[i] = v;
+    d[i + 1] = v;
+    d[i + 2] = v;
+    d[i + 3] = 255;
+  }
+  ctx.putImageData(image, 0, 0);
+  return namePlateJpeg(canvas);
 }
 
 /**

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { compressAuctionItemImage } from "@/lib/auction/itemImageClient";
 import { useRouter } from "next/navigation";
 import type { LeaderboardEntry, LeaderboardStats } from "@/lib/types";
 import {
@@ -36,6 +37,9 @@ export function AdminLeaderboardPanel({ adminName }: { adminName: string }) {
   const [removingId, setRemovingId] = useState<number | null>(null);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const [examples, setExamples] = useState({ power: false, name: false });
+  const [exampleStamp, setExampleStamp] = useState(0);
+  const [exampleBusy, setExampleBusy] = useState<"power" | "name" | null>(null);
   const [viewer, setViewer] = useState<{
     name: string;
     power: number;
@@ -69,6 +73,49 @@ export function AdminLeaderboardPanel({ adminName }: { adminName: string }) {
   useEffect(() => {
     void load();
   }, [load]);
+
+  const loadExamples = useCallback(async () => {
+    const res = await fetch("/api/leaderboard/examples");
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) return;
+    setExamples({ power: Boolean(data.power), name: Boolean(data.name) });
+    setExampleStamp(Date.now());
+  }, []);
+
+  useEffect(() => {
+    void loadExamples();
+  }, [loadExamples]);
+
+  async function uploadExample(kind: "power" | "name", file: File | undefined) {
+    if (!file) return;
+    setExampleBusy(kind);
+    setError("");
+    setMessage("");
+    try {
+      const imageData = await compressAuctionItemImage(file);
+      if (!imageData) {
+        setError("这张示例图读不出来，请换一张");
+        return;
+      }
+      const res = await fetch("/api/leaderboard/examples", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ kind, imageData }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setError(typeof data.error === "string" ? data.error : "示例图保存失败");
+        return;
+      }
+      setExamples({ power: Boolean(data.power), name: Boolean(data.name) });
+      setExampleStamp(Date.now());
+      setMessage(kind === "power" ? "战力示例图已保存" : "名字示例图已保存");
+    } catch {
+      setError("示例图上传失败");
+    } finally {
+      setExampleBusy(null);
+    }
+  }
 
   async function save(e: React.FormEvent) {
     e.preventDefault();
@@ -266,6 +313,54 @@ export function AdminLeaderboardPanel({ adminName }: { adminName: string }) {
               "排行榜暂无数据时，保存后下次上榜即按新百分比计算。"
             )}
           </p>
+        </section>
+
+        <section className="mt-4 rounded-2xl border border-[var(--border-soft)] bg-[rgba(18,22,34,0.95)] p-4">
+          <h2 className="text-sm font-medium text-[var(--text-muted)]">
+            上榜识别示例图
+          </h2>
+          <p className="mt-1 text-xs leading-relaxed text-[var(--text-muted)]">
+            成员上传战力截图时，会按步骤看到这两张图。请各传一张已经框好的示例：一张框战斗力，一张框角色名。
+          </p>
+          <div className="mt-3 grid gap-4 sm:grid-cols-2">
+            {(
+              [
+                ["power", "战力示例图", examples.power],
+                ["name", "名字示例图", examples.name],
+              ] as const
+            ).map(([kind, label, ready]) => (
+              <div
+                key={kind}
+                className="rounded-xl border border-[var(--border-soft)] bg-[#0f1320] p-3"
+              >
+                <p className="text-sm font-medium">{label}</p>
+                {ready ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={`/api/leaderboard/examples?kind=${kind}&t=${exampleStamp}`}
+                    alt={label}
+                    className="mt-2 max-h-48 w-full rounded-lg border border-[var(--border-soft)] bg-black object-contain"
+                  />
+                ) : (
+                  <p className="mt-2 text-xs text-[var(--text-muted)]">还没有上传</p>
+                )}
+                <label className="btn-ghost mt-3 inline-flex cursor-pointer text-sm">
+                  {exampleBusy === kind ? "保存中…" : ready ? "更换这张图" : "上传这张图"}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    disabled={exampleBusy != null}
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = "";
+                      void uploadExample(kind, file);
+                    }}
+                  />
+                </label>
+              </div>
+            ))}
+          </div>
         </section>
 
         <section className="mt-4 overflow-hidden rounded-2xl border border-[var(--border-soft)] bg-[rgba(18,22,34,0.95)]">

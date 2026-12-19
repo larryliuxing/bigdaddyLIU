@@ -482,7 +482,7 @@ export function parseCombatPowerScreenshot(
       combatPower: null,
       powerTop,
       detectedName: nameResult.detectedName,
-      error: "请先框选左上角战力数字完成识别（仅接受 4–6 位）",
+      error: "请先框选战斗力数字完成识别（仅接受 4–6 位）",
     };
   }
 
