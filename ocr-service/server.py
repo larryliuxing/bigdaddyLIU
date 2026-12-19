@@ -1218,7 +1218,9 @@ def recognize_leaderboard_box(images: list[str], *, power: bool) -> dict[str, An
     for raw in images[:1]:
         img = decode_image(raw)
         if power:
-            img = _cap_ocr_box(img, 480, 140)
+            # A tight box on a 1024-wide shot is often ~12px tall.
+            # Grow it the same way a name plate grows, then one plain pass.
+            img = _enlarge_short_name(img)
         else:
             img = _enlarge_short_name(img)
             from ornate_names import MIN_SCORE, best_ornate_match, load_templates
@@ -1236,12 +1238,12 @@ def recognize_leaderboard_box(images: list[str], *, power: bool) -> dict[str, An
             f"{img.size[0]}x{img.size[1]}",
             flush=True,
         )
-        plate = leftover_paddle_attempts(img)[0]
-        extra, timed_out = run_one(
-            plate,
-            timeout_sec=5.0 if power else 6.0,
-            det_limit=480,
-        )
+        if power:
+            plate = downscale_for_paddle(img)
+            extra, timed_out = run_one(plate, timeout_sec=6.0)
+        else:
+            plate = leftover_paddle_attempts(img)[0]
+            extra, timed_out = run_one(plate, timeout_sec=6.0, det_limit=480)
         rows.extend(extra)
         if timed_out:
             break

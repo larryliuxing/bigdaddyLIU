@@ -6,7 +6,7 @@ import {
   buildPowerClickCrops,
   buildPowerClickPreview,
   cropNameRectForOcr,
-  cropRectDataUrl,
+  cropPowerRectForOcr,
   enhanceLeaderboardNameJpeg,
 } from "./preprocess";
 import type { RatioRect } from "./regions";
@@ -110,22 +110,29 @@ export async function recognizePowerAtClick(
 }
 
 /**
- * Drag-box combat power. The member draws a tight rectangle around the
- * top-left 战力 number; that rectangle is what Paddle reads.
+ * Drag-box combat power. The box is cropped to the light digits and grown,
+ * then read with the auction plate reader. A miss retries the older
+ * power reader before giving up.
  */
 export async function recognizePowerInRect(
   image: File | Blob | string,
   rect: RatioRect,
 ): Promise<PowerOcrResult> {
-  const previewDataUrl = await cropRectDataUrl(image, rect, 2, {
-    maxWidth: 480,
-    maxHeight: 140,
-  });
-  const result = await recognizeWithPaddle(
-    [previewDataUrl],
-    "leaderboard_power",
-  );
-  const text = uniqueJoin([result.text, ...result.lines]);
+  const previewDataUrl = await cropPowerRectForOcr(image, rect);
+  const chunks: string[] = [];
+  const parsed = () => extractClickedCombatPower(uniqueJoin(chunks));
+
+  const first = await recognizeWithPaddle([previewDataUrl], "auction_item_name");
+  chunks.push(first.text, ...first.lines);
+  if (parsed() == null) {
+    const retry = await recognizeWithPaddle(
+      [previewDataUrl],
+      "leaderboard_power",
+    );
+    chunks.push(retry.text, ...retry.lines);
+  }
+
+  const text = uniqueJoin(chunks);
   const combatPower = extractClickedCombatPower(text);
   if (combatPower == null) {
     return {

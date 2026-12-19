@@ -287,7 +287,10 @@ export function LeaderboardPanel({
       if (step === "power") {
         setPowerRect(box);
         setStatus("正在识别框选的战力数字…");
-        const powerOcr = await recognizePowerInRect(imageSource, box);
+        const powerOcr = await recognizePowerInRect(
+          sourceFileRef.current ?? imageSource,
+          box,
+        );
         setPowerPreview(powerOcr.previewDataUrl);
         setOcrPowerTopText(powerOcr.powerTopText);
         setOcrText(powerOcr.text);
