@@ -1008,12 +1008,22 @@ export function LeaderboardPanel({
             <img
               src={exampleViewer.src}
               alt={exampleViewer.alt}
-              className="max-h-[58dvh] w-auto max-w-[min(92vw,640px)] rounded-xl bg-black object-contain"
+              className="max-h-[52dvh] w-auto max-w-[min(92vw,640px)] rounded-xl bg-black object-contain"
             />
             <button
               type="button"
-              className="mt-4 rounded-2xl bg-[#e8a84a] px-10 py-3 text-xl font-bold text-[#2a1c05]"
-              style={{ fontSize: 20 }}
+              className="mt-5 shrink-0 rounded-[22px] font-bold tracking-[0.28em] text-[#2a1c05] active:translate-y-px"
+              style={{
+                width: "min(92vw, 480px)",
+                height: 108,
+                fontSize: 28,
+                whiteSpace: "nowrap",
+                border: "1px solid #f8e2a8",
+                background:
+                  "linear-gradient(180deg, #ffe7a8 0%, #f0c15a 42%, #d4922e 100%)",
+                boxShadow:
+                  "inset 0 1px 0 rgba(255,255,255,0.72), inset 0 -3px 0 rgba(120,70,10,0.28), 0 10px 24px rgba(0,0,0,0.45)",
+              }}
               onClick={() => setExampleViewer(null)}
             >
               关闭
