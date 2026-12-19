@@ -243,41 +243,6 @@ export function nameGlyphBoundsRatio(
   };
 }
 
-function sharpenNamePlate(canvas: HTMLCanvasElement) {
-  const ctx = canvasCtx(canvas);
-  if (!ctx) return;
-  const { width, height } = canvas;
-  if (width * height > NAME_CROP_MAX_W * NAME_CROP_MAX_H) return;
-  const src = ctx.getImageData(0, 0, width, height);
-  const out = ctx.createImageData(width, height);
-  const s = src.data;
-  const d = out.data;
-  const kernel = [0, -1, 0, -1, 5, -1, 0, -1, 0];
-  for (let y = 0; y < height; y += 1) {
-    for (let x = 0; x < width; x += 1) {
-      const at = (yy: number, xx: number, channel: number) =>
-        s[(yy * width + xx) * 4 + channel];
-      for (let c = 0; c < 3; c += 1) {
-        let acc = 0;
-        let ki = 0;
-        for (let dy = -1; dy <= 1; dy += 1) {
-          const yy = Math.min(height - 1, Math.max(0, y + dy));
-          for (let dx = -1; dx <= 1; dx += 1) {
-            const xx = Math.min(width - 1, Math.max(0, x + dx));
-            acc += at(yy, xx, c) * kernel[ki];
-            ki += 1;
-          }
-        }
-        const i = (y * width + x) * 4 + c;
-        const sharp = Math.max(0, Math.min(255, acc));
-        d[i] = Math.round(s[i] * 0.4 + sharp * 0.6);
-      }
-      d[(y * width + x) * 4 + 3] = 255;
-    }
-  }
-  ctx.putImageData(out, 0, 0);
-}
-
 /** HUD character names are a saturated blue line, unlike the white title above. */
 export function hudNameBlue(r: number, g: number, b: number): boolean {
   return b >= 140 && b >= r + 48 && g >= 55 && r <= 100 && b + 8 >= g;
@@ -466,7 +431,6 @@ function drawPlate(
     canvas.width,
     canvas.height,
   );
-  if (outSize.scale > 1.15) sharpenNamePlate(canvas);
   return canvas;
 }
 
@@ -579,31 +543,6 @@ export async function cropNameRectForOcr(
   } finally {
     bitmap.close?.();
   }
-}
-
-/** Dark text on white, used only when the color plate did not match the member. */
-export async function enhanceLeaderboardNameJpeg(
-  dataUrl: string,
-): Promise<string | null> {
-  const img = await loadImageElement(dataUrl);
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.max(8, img.naturalWidth || img.width);
-  canvas.height = Math.max(8, img.naturalHeight || img.height);
-  const ctx = canvasCtx(canvas);
-  if (!ctx) return null;
-  ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-  const image = ctx.getImageData(0, 0, canvas.width, canvas.height);
-  const d = image.data;
-  for (let i = 0; i < d.length; i += 4) {
-    const ink = hudNameBlue(d[i], d[i + 1], d[i + 2]) || nameGlyphScore(d[i], d[i + 1], d[i + 2]) >= 28;
-    const v = ink ? 0 : 255;
-    d[i] = v;
-    d[i + 1] = v;
-    d[i + 2] = v;
-    d[i + 3] = 255;
-  }
-  ctx.putImageData(image, 0, 0);
-  return namePlateJpeg(canvas);
 }
 
 /**

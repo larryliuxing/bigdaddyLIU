@@ -7,7 +7,6 @@ import {
   buildPowerClickPreview,
   cropNameRectForOcr,
   cropPowerRectForOcr,
-  enhanceLeaderboardNameJpeg,
 } from "./preprocess";
 import type { RatioRect } from "./regions";
 import {
@@ -110,29 +109,19 @@ export async function recognizePowerAtClick(
 }
 
 /**
- * Drag-box combat power. The box is cropped to the light digits and grown,
- * then read with the auction plate reader. A miss retries the older
- * power reader before giving up.
+ * Drag-box combat power. The light digits are cropped once and read once.
+ * The recognizer sees a single line, so the big detector stays off.
  */
 export async function recognizePowerInRect(
   image: File | Blob | string,
   rect: RatioRect,
 ): Promise<PowerOcrResult> {
   const previewDataUrl = await cropPowerRectForOcr(image, rect);
-  const chunks: string[] = [];
-  const parsed = () => extractClickedCombatPower(uniqueJoin(chunks));
-
-  const first = await recognizeWithPaddle([previewDataUrl], "auction_item_name");
-  chunks.push(first.text, ...first.lines);
-  if (parsed() == null) {
-    const retry = await recognizeWithPaddle(
-      [previewDataUrl],
-      "leaderboard_power",
-    );
-    chunks.push(retry.text, ...retry.lines);
-  }
-
-  const text = uniqueJoin(chunks);
+  const result = await recognizeWithPaddle(
+    [previewDataUrl],
+    "leaderboard_power",
+  );
+  const text = uniqueJoin([result.text, ...result.lines]);
   const combatPower = extractClickedCombatPower(text);
   if (combatPower == null) {
     return {
@@ -159,15 +148,8 @@ function nameTextFrom(chunks: string[]) {
   return uniqueJoinName(chunks) || uniqueJoin(chunks).trim();
 }
 
-async function readNamePlate(dataUrl: string, task: string) {
-  const result = await recognizeWithPaddle([dataUrl], task);
-  return [result.text, ...result.lines].filter(Boolean);
-}
-
 /**
- * Drag-box character name. The box is cropped to the blue name line, then
- * read with the auction name reader. A miss retries the older leaderboard
- * reader and the auction line reader before giving up.
+ * Drag-box character name. The blue name line is cropped once and read once.
  */
 export async function recognizeNameInRect(
   image: File | Blob | string,
@@ -175,29 +157,21 @@ export async function recognizeNameInRect(
   expectedName?: string,
 ): Promise<NameOcrResult> {
   const previewDataUrl = await cropNameRectForOcr(image, rect);
-  const chunks: string[] = [];
-  const matched = () => {
-    const text = nameTextFrom(chunks);
-    if (expectedName) return extractDetectedName(text, expectedName).matched;
-    return text.replace(/\s+/g, "").length >= 2;
-  };
-
-  chunks.push(...(await readNamePlate(previewDataUrl, "auction_item_name")));
-  if (!matched()) {
-    chunks.push(...(await readNamePlate(previewDataUrl, "leaderboard_name")));
+  const result = await recognizeWithPaddle(
+    [previewDataUrl],
+    "leaderboard_name",
+  );
+  const chunks = [result.text, ...result.lines].filter(Boolean);
+  const nameText = nameTextFrom(chunks);
+  if (
+    expectedName &&
+    nameText &&
+    !extractDetectedName(nameText, expectedName).matched
+  ) {
+    return { nameText, previewDataUrl };
   }
-  if (!matched()) {
-    chunks.push(...(await readNamePlate(previewDataUrl, "participant_names")));
-  }
-  if (!matched()) {
-    const enhanced = await enhanceLeaderboardNameJpeg(previewDataUrl);
-    if (enhanced) {
-      chunks.push(...(await readNamePlate(enhanced, "auction_item_name")));
-    }
-  }
-
   return {
-    nameText: nameTextFrom(chunks),
+    nameText,
     previewDataUrl,
   };
 }

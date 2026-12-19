@@ -1204,46 +1204,46 @@ def _enlarge_short_name(img: Image.Image) -> Image.Image:
     )
 
 
+def _leaderboard_line_plates(img: Image.Image) -> list[Image.Image]:
+    """Turn one boxed crop into recognizer lines. Detection is not used.
+
+    A name box that still holds the title is two short lines. Squashing
+    both into one 48px strip drops glyphs. Each line is read on its own.
+    """
+    from ornate_names import split_rows
+
+    img = _cap_ocr_box(img, 640, 180)
+    bands = split_rows(img)
+    if len(bands) < 2:
+        bands = [img]
+    plates: list[Image.Image] = []
+    for band in bands[:4]:
+        line = _line_for_rec(band)
+        if line is not None:
+            plates.append(line)
+    return plates
+
+
 def recognize_leaderboard_box(images: list[str], *, power: bool) -> dict[str, Any]:
     """One small crop for a combat-power number or a character name.
 
-    These used to fall through to the full roster scan. A loose box on a
-    phone photo is millions of pixels; that pass ran until the worker was
-    killed and the model reload froze the site. Digits skip the ornate
-    matcher. A name may match the ornate font on the already-small crop,
-    then one short Paddle pass.
+    The crop is already one line, so only the recognizer runs. The big
+    detector is not started, and a slow read does not kill the worker.
+    Reloading that model is what froze the site.
     """
     rows: list[tuple[float, str, float]] = []
     timed_out = False
     for raw in images[:1]:
         img = decode_image(raw)
-        if power:
-            # A tight box on a 1024-wide shot is often ~12px tall.
-            # Grow it the same way a name plate grows, then one plain pass.
-            img = _enlarge_short_name(img)
-        else:
-            img = _enlarge_short_name(img)
-            from ornate_names import MIN_SCORE, best_ornate_match, load_templates
-
-            name, score = best_ornate_match(img, load_templates())
-            if name and score >= MIN_SCORE:
-                return {
-                    "ok": True,
-                    "text": name,
-                    "lines": [name],
-                    "engine": "ornate",
-                }
+        plates = _leaderboard_line_plates(img)
         print(
             f"[guild-ocr] leaderboard {'power' if power else 'name'} "
-            f"{img.size[0]}x{img.size[1]}",
+            f"{img.size[0]}x{img.size[1]} -> {len(plates)} line(s)",
             flush=True,
         )
-        if power:
-            plate = downscale_for_paddle(img)
-            extra, timed_out = run_one(plate, timeout_sec=6.0)
-        else:
-            plate = leftover_paddle_attempts(img)[0]
-            extra, timed_out = run_one(plate, timeout_sec=6.0, det_limit=480)
+        if not plates:
+            break
+        extra, timed_out = run_lines(plates, timeout_sec=4.0, budget_sec=3.0)
         rows.extend(extra)
         if timed_out:
             break
