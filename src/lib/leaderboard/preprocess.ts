@@ -243,47 +243,261 @@ export function nameGlyphBoundsRatio(
   };
 }
 
-function sharpenNamePlate(canvas: HTMLCanvasElement) {
-  const ctx = canvasCtx(canvas);
-  if (!ctx) return;
-  const { width, height } = canvas;
-  if (width * height > NAME_CROP_MAX_W * NAME_CROP_MAX_H) return;
-  const src = ctx.getImageData(0, 0, width, height);
-  const out = ctx.createImageData(width, height);
-  const s = src.data;
-  const d = out.data;
-  const kernel = [0, -1, 0, -1, 5, -1, 0, -1, 0];
+/** HUD character names are a saturated blue line, unlike the white title above. */
+export function hudNameBlue(r: number, g: number, b: number): boolean {
+  return b >= 140 && b >= r + 48 && g >= 55 && r <= 100 && b + 8 >= g;
+}
+
+/**
+ * Combat-power digits are light gray or white.
+ * Orange fire and gold labels stay outside this ink.
+ */
+export function powerDigitInk(r: number, g: number, b: number): boolean {
+  const bright = (r + g + b) / 3;
+  if (bright < 150) return false;
+  if (Math.abs(r - g) > 28) return false;
+  if (Math.abs(g - b) > 36) return false;
+  if (Math.abs(r - b) > 40) return false;
+  return true;
+}
+
+/**
+ * Light digit cluster inside a user box, as pixels of that scan.
+ * A loose box around 战斗力 still keeps the number; fire stays out.
+ */
+export function powerDigitBounds(
+  data: Uint8ClampedArray,
+  width: number,
+  height: number,
+): { x: number; y: number; w: number; h: number } | null {
+  if (width < 8 || height < 6) return null;
+  const rowHits = new Int32Array(height);
+  const need = Math.max(4, Math.round(width * 0.02));
   for (let y = 0; y < height; y += 1) {
+    let hits = 0;
     for (let x = 0; x < width; x += 1) {
-      const at = (yy: number, xx: number, channel: number) =>
-        s[(yy * width + xx) * 4 + channel];
-      for (let c = 0; c < 3; c += 1) {
-        let acc = 0;
-        let ki = 0;
-        for (let dy = -1; dy <= 1; dy += 1) {
-          const yy = Math.min(height - 1, Math.max(0, y + dy));
-          for (let dx = -1; dx <= 1; dx += 1) {
-            const xx = Math.min(width - 1, Math.max(0, x + dx));
-            acc += at(yy, xx, c) * kernel[ki];
-            ki += 1;
-          }
-        }
-        const i = (y * width + x) * 4 + c;
-        const sharp = Math.max(0, Math.min(255, acc));
-        d[i] = Math.round(s[i] * 0.4 + sharp * 0.6);
+      const i = (y * width + x) * 4;
+      if (powerDigitInk(data[i], data[i + 1], data[i + 2])) hits += 1;
+    }
+    rowHits[y] = hits;
+  }
+
+  let bestStart = -1;
+  let bestEnd = -1;
+  let bestScore = 0;
+  let start = -1;
+  let score = 0;
+  for (let y = 0; y <= height; y += 1) {
+    const on = y < height && rowHits[y] >= need;
+    if (on) {
+      if (start < 0) {
+        start = y;
+        score = 0;
       }
-      d[(y * width + x) * 4 + 3] = 255;
+      score += rowHits[y];
+    } else if (start >= 0) {
+      if (score > bestScore) {
+        bestScore = score;
+        bestStart = start;
+        bestEnd = y - 1;
+      }
+      start = -1;
     }
   }
-  ctx.putImageData(out, 0, 0);
+  if (bestStart < 0 || bestEnd < bestStart) return null;
+
+  let minX = width;
+  let maxX = -1;
+  for (let y = bestStart; y <= bestEnd; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const i = (y * width + x) * 4;
+      if (!powerDigitInk(data[i], data[i + 1], data[i + 2])) continue;
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+    }
+  }
+  if (maxX <= minX) return null;
+
+  const bandH = bestEnd - bestStart + 1;
+  const padY = Math.max(2, Math.round(bandH * 0.35));
+  const padX = Math.max(3, Math.round((maxX - minX + 1) * 0.08));
+  const x0 = Math.max(0, minX - padX);
+  const y0 = Math.max(0, bestStart - padY);
+  const x1 = Math.min(width, maxX + 1 + padX);
+  const y1 = Math.min(height, bestEnd + 1 + padY);
+  if (x1 - x0 < 8 || y1 - y0 < 6) return null;
+  return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+}
+
+/**
+ * Strongest blue name line inside a user box, as pixel rows of that scan.
+ * The white title and gold ornaments stay outside this band.
+ */
+export function blueNameBand(
+  data: Uint8ClampedArray,
+  width: number,
+  height: number,
+): { x: number; y: number; w: number; h: number } | null {
+  if (width < 8 || height < 8) return null;
+  const rowHits = new Int32Array(height);
+  const need = Math.max(6, Math.round(width * 0.035));
+  for (let y = 0; y < height; y += 1) {
+    let hits = 0;
+    for (let x = 0; x < width; x += 1) {
+      const i = (y * width + x) * 4;
+      if (hudNameBlue(data[i], data[i + 1], data[i + 2])) hits += 1;
+    }
+    rowHits[y] = hits;
+  }
+
+  let bestStart = -1;
+  let bestEnd = -1;
+  let bestScore = 0;
+  let start = -1;
+  let score = 0;
+  for (let y = 0; y <= height; y += 1) {
+    const on = y < height && rowHits[y] >= need;
+    if (on) {
+      if (start < 0) {
+        start = y;
+        score = 0;
+      }
+      score += rowHits[y];
+    } else if (start >= 0) {
+      if (score > bestScore) {
+        bestScore = score;
+        bestStart = start;
+        bestEnd = y - 1;
+      }
+      start = -1;
+    }
+  }
+  if (bestStart < 0 || bestEnd < bestStart) return null;
+
+  let minX = width;
+  let maxX = -1;
+  for (let y = bestStart; y <= bestEnd; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const i = (y * width + x) * 4;
+      if (!hudNameBlue(data[i], data[i + 1], data[i + 2])) continue;
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+    }
+  }
+  if (maxX <= minX) return null;
+
+  const bandH = bestEnd - bestStart + 1;
+  const padY = Math.max(2, Math.round(bandH * 0.45));
+  const padX = Math.max(3, Math.round((maxX - minX + 1) * 0.08));
+  const x0 = Math.max(0, minX - padX);
+  const y0 = Math.max(0, bestStart - padY);
+  const x1 = Math.min(width, maxX + 1 + padX);
+  const y1 = Math.min(height, bestEnd + 1 + padY);
+  if (x1 - x0 < 8 || y1 - y0 < 6) return null;
+  return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+}
+
+function namePlateJpeg(canvas: HTMLCanvasElement): string {
+  for (const quality of [0.9, 0.78, 0.64]) {
+    const url = canvas.toDataURL("image/jpeg", quality);
+    if (url.length < 480_000) return url;
+  }
+  return canvas.toDataURL("image/jpeg", 0.52);
+}
+
+function drawPlate(
+  bitmap: DecodedShot,
+  sx: number,
+  sy: number,
+  sw: number,
+  sh: number,
+): HTMLCanvasElement {
+  const outSize = nameCropOutputSize(sw, sh);
+  const canvas = document.createElement("canvas");
+  canvas.width = outSize.width;
+  canvas.height = outSize.height;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("无法创建画布");
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(
+    bitmap,
+    Math.max(0, sx),
+    Math.max(0, sy),
+    Math.max(1, sw),
+    Math.max(1, sh),
+    0,
+    0,
+    canvas.width,
+    canvas.height,
+  );
+  return canvas;
+}
+
+/**
+ * Combat-power plate from the original screenshot.
+ * The user box is the search area. Inside it, the light digits are cut out
+ * and grown, then sent as one small JPEG — the same kind of plate the
+ * auction reader already handles.
+ */
+export async function cropPowerRectForOcr(
+  source: File | Blob | string,
+  rect: RatioRect,
+): Promise<string> {
+  const bitmap = await decodeSourceImage(source);
+  try {
+    let sx = bitmap.width * rect.x;
+    let sy = bitmap.height * rect.y;
+    let sw = Math.max(1, bitmap.width * rect.w);
+    let sh = Math.max(1, bitmap.height * rect.h);
+
+    const scanScale = Math.min(1, 480 / Math.max(sw, sh));
+    const scanCanvas = document.createElement("canvas");
+    scanCanvas.width = Math.max(1, Math.round(sw * scanScale));
+    scanCanvas.height = Math.max(1, Math.round(sh * scanScale));
+    const scanCtx = canvasCtx(scanCanvas);
+    if (scanCtx) {
+      scanCtx.drawImage(
+        bitmap,
+        sx,
+        sy,
+        sw,
+        sh,
+        0,
+        0,
+        scanCanvas.width,
+        scanCanvas.height,
+      );
+      const pixels = scanCtx.getImageData(
+        0,
+        0,
+        scanCanvas.width,
+        scanCanvas.height,
+      ).data;
+      const band = powerDigitBounds(
+        pixels,
+        scanCanvas.width,
+        scanCanvas.height,
+      );
+      if (band && band.w < scanCanvas.width * 0.98) {
+        sx += band.x / scanScale;
+        sy += band.y / scanScale;
+        sw = band.w / scanScale;
+        sh = band.h / scanScale;
+      }
+    }
+
+    return namePlateJpeg(drawPlate(bitmap, sx, sy, sw, sh));
+  } finally {
+    bitmap.close?.();
+  }
 }
 
 /**
  * Name plate from the original screenshot.
- * The page shows a small JPEG so the tab stays light, but that JPEG smears
- * a world name that is only a few dozen pixels tall. This crops the box
- * from the original, drops non-blue padding, and grows the plate up to
- * 720×220. One small PNG is all that gets recognized.
+ * The user box stays the search area. Inside it, the blue name line is cut
+ * out and grown, then sent as one small JPEG — the same kind of plate the
+ * auction name reader already handles.
  */
 export async function cropNameRectForOcr(
   source: File | Blob | string,
@@ -303,40 +517,29 @@ export async function cropNameRectForOcr(
     const scanCtx = canvasCtx(scanCanvas);
     if (scanCtx) {
       scanCtx.drawImage(bitmap, sx, sy, sw, sh, 0, 0, scanCanvas.width, scanCanvas.height);
-      const bounds = nameGlyphBoundsRatio(
-        scanCtx.getImageData(0, 0, scanCanvas.width, scanCanvas.height).data,
-        scanCanvas.width,
-        scanCanvas.height,
-      );
-      if (bounds && bounds.w > 0.08 && bounds.h > 0.08) {
-        sx += sw * bounds.x;
-        sy += sh * bounds.y;
-        sw *= bounds.w;
-        sh *= bounds.h;
+      const pixels = scanCtx.getImageData(0, 0, scanCanvas.width, scanCanvas.height).data;
+      const band = blueNameBand(pixels, scanCanvas.width, scanCanvas.height);
+      if (band) {
+        sx += band.x / scanScale;
+        sy += band.y / scanScale;
+        sw = band.w / scanScale;
+        sh = band.h / scanScale;
+      } else {
+        const bounds = nameGlyphBoundsRatio(
+          pixels,
+          scanCanvas.width,
+          scanCanvas.height,
+        );
+        if (bounds && bounds.w > 0.08 && bounds.h > 0.08) {
+          sx += sw * bounds.x;
+          sy += sh * bounds.y;
+          sw *= bounds.w;
+          sh *= bounds.h;
+        }
       }
     }
 
-    const outSize = nameCropOutputSize(sw, sh);
-    const canvas = document.createElement("canvas");
-    canvas.width = outSize.width;
-    canvas.height = outSize.height;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) throw new Error("无法创建画布");
-    ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = "high";
-    ctx.drawImage(
-      bitmap,
-      Math.max(0, sx),
-      Math.max(0, sy),
-      Math.max(1, sw),
-      Math.max(1, sh),
-      0,
-      0,
-      canvas.width,
-      canvas.height,
-    );
-    if (outSize.scale > 1.15) sharpenNamePlate(canvas);
-    return canvas.toDataURL("image/png");
+    return namePlateJpeg(drawPlate(bitmap, sx, sy, sw, sh));
   } finally {
     bitmap.close?.();
   }

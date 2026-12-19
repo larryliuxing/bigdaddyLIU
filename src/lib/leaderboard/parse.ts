@@ -101,13 +101,11 @@ function isPlausiblePower(value: number, labeled: boolean) {
   return value <= POWER_MAX_UNLABELED;
 }
 
-/** Prefer typical 4–6 digit combat powers over OCR-concatenated junk. */
+/** Prefer a labeled number, then the longer 4–6 digit run. */
 function scorePowerCandidate(value: number, labeled: boolean) {
   const digits = String(value).length;
   let score = labeled ? 1000 : 0;
-  if (digits === 4 || digits === 5) score += 80;
-  else if (digits === 6) score += 50;
-  else score -= 40;
+  score += digits * 20;
   if (value >= 2000 && value <= 200_000) score += 20;
   return score;
 }
@@ -482,7 +480,7 @@ export function parseCombatPowerScreenshot(
       combatPower: null,
       powerTop,
       detectedName: nameResult.detectedName,
-      error: "请先框选左上角战力数字完成识别（仅接受 4–6 位）",
+      error: "请先框选战斗力数字完成识别（仅接受 4–6 位）",
     };
   }
 

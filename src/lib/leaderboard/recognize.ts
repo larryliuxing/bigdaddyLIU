@@ -6,7 +6,7 @@ import {
   buildPowerClickCrops,
   buildPowerClickPreview,
   cropNameRectForOcr,
-  cropRectDataUrl,
+  cropPowerRectForOcr,
 } from "./preprocess";
 import type { RatioRect } from "./regions";
 import {
@@ -109,17 +109,14 @@ export async function recognizePowerAtClick(
 }
 
 /**
- * Drag-box combat power. The member draws a tight rectangle around the
- * top-left 战力 number; that rectangle is what Paddle reads.
+ * Drag-box combat power. The light digits are cropped once and read once.
+ * The recognizer sees a single line, so the big detector stays off.
  */
 export async function recognizePowerInRect(
   image: File | Blob | string,
   rect: RatioRect,
 ): Promise<PowerOcrResult> {
-  const previewDataUrl = await cropRectDataUrl(image, rect, 2, {
-    maxWidth: 480,
-    maxHeight: 140,
-  });
+  const previewDataUrl = await cropPowerRectForOcr(image, rect);
   const result = await recognizeWithPaddle(
     [previewDataUrl],
     "leaderboard_power",
@@ -134,7 +131,7 @@ export async function recognizePowerInRect(
       powerTopText: text,
       text,
       previewDataUrl,
-      error: "未识别到 4–6 位战力数字，请把框套在左上角战力数字上再框一次",
+      error: "未识别到 4–6 位战力数字，请把框套在战斗力数字上再框一次",
     };
   }
   return {
@@ -147,22 +144,32 @@ export async function recognizePowerInRect(
   };
 }
 
+function nameTextFrom(chunks: string[]) {
+  return uniqueJoinName(chunks) || uniqueJoin(chunks).trim();
+}
+
 /**
- * Drag-box character name. Cropped from the original screenshot and grown
- * just enough to read, still one plate under 720×220.
+ * Drag-box character name. The blue name line is cropped once and read once.
  */
 export async function recognizeNameInRect(
   image: File | Blob | string,
   rect: RatioRect,
+  expectedName?: string,
 ): Promise<NameOcrResult> {
   const previewDataUrl = await cropNameRectForOcr(image, rect);
   const result = await recognizeWithPaddle(
     [previewDataUrl],
     "leaderboard_name",
   );
-  const nameText =
-    uniqueJoinName([result.text, ...result.lines]) ||
-    uniqueJoin([result.text, ...result.lines]).trim();
+  const chunks = [result.text, ...result.lines].filter(Boolean);
+  const nameText = nameTextFrom(chunks);
+  if (
+    expectedName &&
+    nameText &&
+    !extractDetectedName(nameText, expectedName).matched
+  ) {
+    return { nameText, previewDataUrl };
+  }
   return {
     nameText,
     previewDataUrl,

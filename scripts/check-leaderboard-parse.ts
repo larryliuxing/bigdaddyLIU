@@ -17,6 +17,8 @@ import {
   nameCropOutputSize,
   nameGlyphBoundsRatio,
   nameGlyphScore,
+  powerDigitBounds,
+  powerDigitInk,
 } from "../src/lib/leaderboard/preprocess";
 
 assert.equal(NAME_CLICK_CROP.w, POWER_CLICK_CROP.w * 2);
@@ -65,6 +67,39 @@ assert.equal(extractClickedCombatPower("9348"), 9348);
 assert.equal(extractClickedCombatPower("123"), null); // too short
 assert.equal(extractClickedCombatPower("战斗力 ⚔️ 9348"), 9348);
 assert.equal(extractClickedCombatPower("2749274 13270"), 13270);
+assert.equal(extractClickedCombatPower("X17164"), 17164);
+assert.equal(extractClickedCombatPower("战斗力×17164"), 17164);
+assert.equal(extractClickedCombatPower("斗力\n17164"), 17164);
+// A dropped leading digit must not beat the longer run.
+assert.equal(extractClickedCombatPower("17164 7164"), 17164);
+assert.equal(extractDetectedName("高院陈清泉", "高院陈清泉").matched, true);
+assert.equal(extractDetectedName("洒洒洪水啦\n高院陈清泉", "高院陈清泉").matched, true);
+assert.equal(extractDetectedName("洒洒洪水啦", "高院陈清泉").matched, false);
+assert.equal(extractDetectedName("2高院陈清泉", "高院陈清泉").matched, true);
+
+assert.equal(powerDigitInk(210, 212, 214), true);
+assert.equal(powerDigitInk(220, 90, 30), false);
+{
+  const w = 40;
+  const h = 16;
+  const plate = new Uint8ClampedArray(w * h * 4);
+  for (let y = 0; y < h; y += 1) {
+    for (let x = 0; x < w; x += 1) {
+      const i = (y * w + x) * 4;
+      const digit = y >= 4 && y <= 11 && x >= 8 && x <= 30;
+      plate[i] = digit ? 210 : 220;
+      plate[i + 1] = digit ? 212 : 80;
+      plate[i + 2] = digit ? 214 : 20;
+      plate[i + 3] = 255;
+    }
+  }
+  const digits = powerDigitBounds(plate, w, h);
+  assert.ok(digits);
+  assert.ok(digits.x > 0);
+  assert.ok(digits.y > 0);
+  assert.ok(digits.x + digits.w < w);
+  assert.ok(digits.y + digits.h <= h);
+}
 
 const needClick = parseCombatPowerScreenshot(
   { nameText: "", powerTop: 4776 },
