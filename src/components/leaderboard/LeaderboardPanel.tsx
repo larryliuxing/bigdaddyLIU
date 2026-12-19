@@ -142,6 +142,10 @@ export function LeaderboardPanel({
   const [profession, setProfession] = useState<string | null>(null);
   const [exampleStamp, setExampleStamp] = useState(0);
   const [examples, setExamples] = useState({ power: false, name: false });
+  const [exampleViewer, setExampleViewer] = useState<{
+    src: string;
+    alt: string;
+  } | null>(null);
   const [ocrPowerTopText, setOcrPowerTopText] = useState("");
   const [ocrText, setOcrText] = useState("");
   const [powerPreview, setPowerPreview] = useState<string | null>(null);
@@ -235,7 +239,7 @@ export function LeaderboardPanel({
     sourceFileRef.current = file;
     setImageData(compressed);
     setImageSource(compressed);
-    setStatus("请在截图上框选战斗力数字（4–6 位）");
+    setStatus("请只框战斗力数字，不要带上称号和其他字符（4–6 位）");
   }
 
   function onBoxPointerDown(e: React.PointerEvent<HTMLImageElement>) {
@@ -305,7 +309,7 @@ export function LeaderboardPanel({
         setClickStep("name");
         resetNameState();
         setStatus(
-          `战力已识别：${powerOcr.combatPower}。请再框选自己的名字「${member.name}」（前后装饰不用管，中文对上即可；英文不区分大小写）`,
+          `战力已识别：${powerOcr.combatPower}。请只框自己的名字「${member.name}」，不要带上称号和其他字符`,
         );
         return;
       }
@@ -676,37 +680,59 @@ export function LeaderboardPanel({
                   : !imageData
                     ? "用完整游戏界面截图。下面的示例图是管理员放的，照着框就行。"
                     : !powersOk
-                      ? "在下面的截图上按住拖出一个框，只套住战斗力那串数字。数字是 4 到 6 位。"
+                      ? "在下面的截图上按住拖出一个框，只框战斗力数字，不要带上称号和其他字符。数字是 4 到 6 位。"
                       : previewNameOk === true
                         ? "确认职业后，点提交上榜。"
-                        : "再拖一个框，套住蓝色的角色名。前后装饰不用管，中文对上即可；有英文时英文也要对上。"}
+                        : "再拖一个框，只框自己的名字，不要带上称号和其他字符。"}
               </p>
               {!imageData && (examples.power || examples.name) && (
                 <div className="mt-3 grid gap-3 sm:grid-cols-2">
                   {examples.power && (
                     <figure>
                       <figcaption className="mb-1 text-base font-semibold text-[#fff6df]">
-                        战力要框这里
+                        战力只框数字，点图放大
                       </figcaption>
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img
-                        src={`/api/leaderboard/examples?kind=power&t=${exampleStamp}`}
-                        alt="战力框选示例"
-                        className="w-full rounded-xl border border-[#e8a84a]/50 bg-black object-contain"
-                      />
+                      <button
+                        type="button"
+                        className="block w-full"
+                        onClick={() =>
+                          setExampleViewer({
+                            src: `/api/leaderboard/examples?kind=power&t=${exampleStamp}`,
+                            alt: "战力框选示例",
+                          })
+                        }
+                      >
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={`/api/leaderboard/examples?kind=power&t=${exampleStamp}`}
+                          alt="战力框选示例，点击放大"
+                          className="w-full cursor-zoom-in rounded-xl border border-[#e8a84a]/50 bg-black object-contain"
+                        />
+                      </button>
                     </figure>
                   )}
                   {examples.name && (
                     <figure>
                       <figcaption className="mb-1 text-base font-semibold text-[#fff6df]">
-                        名字要框这里
+                        名字只框名字，点图放大
                       </figcaption>
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img
-                        src={`/api/leaderboard/examples?kind=name&t=${exampleStamp}`}
-                        alt="名字框选示例"
-                        className="w-full rounded-xl border border-[#e8a84a]/50 bg-black object-contain"
-                      />
+                      <button
+                        type="button"
+                        className="block w-full"
+                        onClick={() =>
+                          setExampleViewer({
+                            src: `/api/leaderboard/examples?kind=name&t=${exampleStamp}`,
+                            alt: "名字框选示例",
+                          })
+                        }
+                      >
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={`/api/leaderboard/examples?kind=name&t=${exampleStamp}`}
+                          alt="名字框选示例，点击放大"
+                          className="w-full cursor-zoom-in rounded-xl border border-[#e8a84a]/50 bg-black object-contain"
+                        />
+                      </button>
                     </figure>
                   )}
                 </div>
@@ -714,27 +740,49 @@ export function LeaderboardPanel({
               {imageData && !powersOk && examples.power && (
                 <figure className="mt-3">
                   <figcaption className="mb-1 text-base font-semibold text-[#fff6df]">
-                    照这张示例框战力
+                    只框战斗力数字，不要带上称号和其他字符。点图放大
                   </figcaption>
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={`/api/leaderboard/examples?kind=power&t=${exampleStamp}`}
-                    alt="战力框选示例"
-                    className="max-h-72 w-full rounded-xl border border-[#e8a84a]/50 bg-black object-contain"
-                  />
+                  <button
+                    type="button"
+                    className="block w-full"
+                    onClick={() =>
+                      setExampleViewer({
+                        src: `/api/leaderboard/examples?kind=power&t=${exampleStamp}`,
+                        alt: "战力框选示例",
+                      })
+                    }
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={`/api/leaderboard/examples?kind=power&t=${exampleStamp}`}
+                      alt="战力框选示例，点击放大"
+                      className="max-h-72 w-full cursor-zoom-in rounded-xl border border-[#e8a84a]/50 bg-black object-contain"
+                    />
+                  </button>
                 </figure>
               )}
               {imageData && powersOk && previewNameOk !== true && examples.name && (
                 <figure className="mt-3">
                   <figcaption className="mb-1 text-base font-semibold text-[#fff6df]">
-                    照这张示例框名字
+                    只框名字，不要带上称号和其他字符。点图放大
                   </figcaption>
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={`/api/leaderboard/examples?kind=name&t=${exampleStamp}`}
-                    alt="名字框选示例"
-                    className="max-h-72 w-full rounded-xl border border-[#e8a84a]/50 bg-black object-contain"
-                  />
+                  <button
+                    type="button"
+                    className="block w-full"
+                    onClick={() =>
+                      setExampleViewer({
+                        src: `/api/leaderboard/examples?kind=name&t=${exampleStamp}`,
+                        alt: "名字框选示例",
+                      })
+                    }
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={`/api/leaderboard/examples?kind=name&t=${exampleStamp}`}
+                      alt="名字框选示例，点击放大"
+                      className="max-h-72 w-full cursor-zoom-in rounded-xl border border-[#e8a84a]/50 bg-black object-contain"
+                    />
+                  </button>
                 </figure>
               )}
             </div>
@@ -832,7 +880,7 @@ export function LeaderboardPanel({
                   onClick={() => {
                     resetPowerState();
                     resetNameState();
-                    setStatus("请重新框选战斗力数字（4–6 位）");
+                    setStatus("请只框战斗力数字，不要带上称号和其他字符（4–6 位）");
                   }}
                 >
                   重选战力
@@ -954,7 +1002,33 @@ export function LeaderboardPanel({
         </p>
       </div>
 
-      {viewer && (
+        {exampleViewer && (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-3"
+            onClick={() => setExampleViewer(null)}
+          >
+            <div
+              className="relative max-h-[92vh] w-full max-w-5xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <button
+                type="button"
+                className="absolute right-2 top-2 rounded-lg bg-black/70 px-3 py-1 text-sm text-white"
+                onClick={() => setExampleViewer(null)}
+              >
+                关闭
+              </button>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={exampleViewer.src}
+                alt={exampleViewer.alt}
+                className="max-h-[92vh] w-full rounded-xl bg-black object-contain"
+              />
+            </div>
+          </div>
+        )}
+
+        {viewer && (
         <div
           className="overlay"
           role="presentation"
