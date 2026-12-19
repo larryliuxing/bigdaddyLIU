@@ -1003,20 +1003,21 @@ export function LeaderboardPanel({
       </div>
 
         {exampleViewer && (
-          <div className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-black/90 p-3">
-            <button
-              type="button"
-              className="mb-3 w-full max-w-5xl rounded-2xl bg-[#e8a84a] px-4 py-4 text-2xl font-bold text-[#2a1c05]"
-              onClick={() => setExampleViewer(null)}
-            >
-              关闭
-            </button>
+          <div className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-black/90 px-4 py-6">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={exampleViewer.src}
               alt={exampleViewer.alt}
-              className="max-h-[78vh] w-full max-w-5xl rounded-xl bg-black object-contain"
+              className="max-h-[58dvh] w-auto max-w-[min(92vw,640px)] rounded-xl bg-black object-contain"
             />
+            <button
+              type="button"
+              className="mt-4 rounded-2xl bg-[#e8a84a] px-10 py-3 text-xl font-bold text-[#2a1c05]"
+              style={{ fontSize: 20 }}
+              onClick={() => setExampleViewer(null)}
+            >
+              关闭
+            </button>
           </div>
         )}
 
