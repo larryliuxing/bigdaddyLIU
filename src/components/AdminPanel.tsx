@@ -2,14 +2,14 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import type { Member } from "@/lib/types";
+import type { AdminMember } from "@/lib/types";
 import { logoutAndRedirect } from "@/lib/nav";
 
 export function AdminPanel({
   initialMembers,
   adminName,
 }: {
-  initialMembers: Member[];
+  initialMembers: AdminMember[];
   adminName: string;
 }) {
   const router = useRouter();
@@ -25,8 +25,10 @@ export function AdminPanel({
   const [grantingId, setGrantingId] = useState<number | null>(null);
 
   const needle = query.trim();
-  const matches = (member: Member) =>
-    !needle || member.name.includes(needle);
+  const matches = (member: AdminMember) =>
+    !needle ||
+    member.name.includes(needle) ||
+    (member.loginIp ?? "").includes(needle);
   const activeMembers = members.filter(
     (m) => m.status !== "exited" && matches(m),
   );
@@ -315,7 +317,7 @@ export function AdminPanel({
             搜索成员
             <input
               className="field mt-2"
-              placeholder="输入名字，在盟和已清退都会筛"
+              placeholder="输入名字或登录 IP，在盟和已清退都会筛"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
             />
@@ -373,6 +375,16 @@ export function AdminPanel({
                     ) : (
                       <>
                         <p className="font-medium">{member.name}</p>
+                        <p className="mt-0.5 text-xs text-[var(--text-muted)]">
+                          {member.loginIp
+                            ? `登录 IP ${member.loginIp}`
+                            : "登录 IP 尚未记录"}
+                        </p>
+                        {(member.sameLoginNames?.length ?? 0) > 0 && (
+                          <p className="mt-0.5 text-xs text-[var(--accent-crimson)]">
+                            和{member.sameLoginNames.join("、")}的登录IP相同
+                          </p>
+                        )}
                         <p className="mt-0.5 text-xs text-[var(--text-muted)]">
                           {member.hasPassword ? "已设密码" : "未设密码"}
                           {member.bossTimerAdmin ? " · BOSS时间表管理员" : ""}
@@ -493,6 +505,11 @@ export function AdminPanel({
                         <>
                           <p className="font-medium text-[var(--text-muted)]">
                             {member.name}
+                          </p>
+                          <p className="mt-0.5 text-xs text-[var(--text-muted)]">
+                            {member.loginIp
+                              ? `登录 IP ${member.loginIp}`
+                              : "登录 IP 尚未记录"}
                           </p>
                           <p className="mt-0.5 text-xs text-[var(--text-muted)]">
                             已清退

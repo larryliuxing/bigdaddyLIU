@@ -26,10 +26,12 @@ import type {
   MemberBalanceSession,
   ItemQuality,
   ItemCatalogEntry,
+  AdminMember,
   Member,
   MemberRole,
   MemberRow,
 } from "./types";
+import { sameLoginIpNames } from "./clientIp";
 import { normalizeAlliance } from "./auction/alliance";
 import {
   BALANCE_NOTE_ACCOUNT_MAX,
@@ -494,6 +496,8 @@ function seedIfEmpty(database: Database.Database) {
     "boss_timer_admin",
     "INTEGER NOT NULL DEFAULT 0",
   );
+  ensureColumn(database, "members", "last_login_ip", "TEXT");
+  ensureColumn(database, "members", "last_login_at", "TEXT");
   replaceGuildRosterOnce(database);
 
   ensureColumn(database, "bosses", "drops_image", "TEXT");
@@ -1311,7 +1315,7 @@ function toMember(row: MemberRow): Member {
 }
 
 const MEMBER_SELECT =
-  "SELECT id, name, role, COALESCE(status, 'active') as status, password_hash, COALESCE(boss_timer_admin, 0) as boss_timer_admin, created_at, exited_at FROM members";
+  "SELECT id, name, role, COALESCE(status, 'active') as status, password_hash, COALESCE(boss_timer_admin, 0) as boss_timer_admin, last_login_ip, created_at, exited_at FROM members";
 
 export function listMembers(options?: {
   includeExited?: boolean;
@@ -1325,6 +1329,36 @@ export function listMembers(options?: {
     )
     .all() as MemberRow[];
   return rows.map(toMember);
+}
+
+/** Admin list with the last login IP and anyone else who used that IP. */
+export function listAdminMembers(): AdminMember[] {
+  const rows = ensureDb()
+    .prepare(
+      `${MEMBER_SELECT} ORDER BY CASE WHEN COALESCE(status, 'active') = 'exited' THEN 1 ELSE 0 END, id ASC`,
+    )
+    .all() as MemberRow[];
+  const members = rows.map((row) => ({
+    ...toMember(row),
+    loginIp: row.last_login_ip?.trim() || null,
+    sameLoginNames: [] as string[],
+  }));
+  for (const member of members) {
+    member.sameLoginNames = sameLoginIpNames(members, member.id);
+  }
+  return members;
+}
+
+export function recordMemberLoginIp(id: number, ip: string): void {
+  const value = ip.trim();
+  if (!id || !value) return;
+  ensureDb()
+    .prepare(
+      `UPDATE members
+       SET last_login_ip = ?, last_login_at = datetime('now')
+       WHERE id = ? AND COALESCE(status, 'active') = 'active'`,
+    )
+    .run(value, id);
 }
 
 export function getMemberById(id: number): MemberRow | null {
