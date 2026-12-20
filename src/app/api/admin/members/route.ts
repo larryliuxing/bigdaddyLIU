@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { requireAdminSession } from "@/lib/auth";
 import {
   createMember,
-  listMembers,
+  listAdminMembers,
   markMemberExited,
   renameMember,
   resetMemberPassword,
@@ -18,7 +18,7 @@ export async function GET() {
     return NextResponse.json({ error: "未授权" }, { status: 401 });
   }
   return NextResponse.json({
-    members: listMembers({ includeExited: true }),
+    members: listAdminMembers(),
   });
 }
 

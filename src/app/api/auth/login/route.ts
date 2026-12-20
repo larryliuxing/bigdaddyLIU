@@ -1,8 +1,10 @@
 import { NextResponse } from "next/server";
 import { attachSessionCookie } from "@/lib/auth";
+import { clientIpFromHeaders } from "@/lib/clientIp";
 import {
   claimMemberPassword,
   getMemberById,
+  recordMemberLoginIp,
   verifyMemberPassword,
 } from "@/lib/db";
 
@@ -52,6 +54,9 @@ export async function POST(request: Request) {
   } else if (!verifyMemberPassword(memberId, password)) {
     return NextResponse.json({ error: "密码错误" }, { status: 401 });
   }
+
+  const loginIp = clientIpFromHeaders(request.headers);
+  if (loginIp) recordMemberLoginIp(memberId, loginIp);
 
   const fresh = getMemberById(memberId)!;
   const response = NextResponse.json({

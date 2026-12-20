@@ -16,6 +16,13 @@ export interface Member {
   exitedAt: string | null;
 }
 
+/** Admin member row. Login IP stays off the public member list. */
+export interface AdminMember extends Member {
+  loginIp: string | null;
+  /** Other active members whose last login IP matches this one. */
+  sameLoginNames: string[];
+}
+
 export interface MemberRow {
   id: number;
   name: string;
@@ -23,6 +30,7 @@ export interface MemberRow {
   status: MemberStatus;
   password_hash: string | null;
   boss_timer_admin: number;
+  last_login_ip?: string | null;
   created_at: string;
   exited_at: string | null;
 }

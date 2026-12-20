@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { AdminPanel } from "@/components/AdminPanel";
 import { getAdminSession } from "@/lib/auth";
-import { listMembers } from "@/lib/db";
+import { listAdminMembers } from "@/lib/db";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -12,6 +12,6 @@ export default async function AdminPage() {
     redirect("/");
   }
 
-  const members = listMembers({ includeExited: true });
+  const members = listAdminMembers();
   return <AdminPanel initialMembers={members} adminName={session.username} />;
 }
