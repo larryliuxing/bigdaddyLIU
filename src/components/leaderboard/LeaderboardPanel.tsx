@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { useRouter } from "next/navigation";
 import type {
   LeaderboardEntry,
@@ -24,6 +24,53 @@ import {
 function formatPower(n: number) {
   return Math.round(n).toLocaleString("en-US");
 }
+
+const ctaRowStyle: CSSProperties = {
+  display: "grid",
+  gap: 10,
+  marginTop: 22,
+};
+
+const helpUploadButtonStyle: CSSProperties = {
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "center",
+  width: "100%",
+  minHeight: 52,
+  marginTop: 0,
+  borderRadius: 999,
+  padding: "14px 18px",
+  fontSize: "1.05rem",
+  fontWeight: 800,
+  letterSpacing: "0.08em",
+  cursor: "pointer",
+  color: "#fff6df",
+  border: "1px solid #f0c35a",
+  background:
+    "linear-gradient(180deg, rgba(255, 244, 210, 0.34) 0%, rgba(255, 244, 210, 0) 48%), linear-gradient(180deg, #9a7024 0%, #6a4c16 46%, #3f2d0e 100%)",
+  boxShadow:
+    "inset 0 1px 0 rgba(255, 244, 210, 0.5), inset 0 -2px 0 rgba(0, 0, 0, 0.28), 0 10px 22px rgba(0, 0, 0, 0.34), 0 0 22px rgba(232, 168, 74, 0.28)",
+  textShadow: "0 1px 0 rgba(0, 0, 0, 0.35)",
+};
+
+const switchMemberButtonStyle: CSSProperties = {
+  flex: "none",
+  minHeight: 36,
+  borderRadius: 999,
+  padding: "8px 14px",
+  border: "1px solid #f0c35a",
+  background: "linear-gradient(180deg, #8a6420, #4a3510)",
+  color: "#fff6df",
+  fontSize: "0.875rem",
+  fontWeight: 700,
+  cursor: "pointer",
+  boxShadow: "inset 0 1px 0 rgba(255, 244, 210, 0.35)",
+};
+
+const zoomOpenButtonStyle: CSSProperties = {
+  ...helpUploadButtonStyle,
+  marginTop: 12,
+};
 
 function clientToImageRatio(
   img: HTMLImageElement,
@@ -119,6 +166,8 @@ export function LeaderboardPanel({
   const router = useRouter();
   const pasteRef = useRef<HTMLDivElement>(null);
   const shotRef = useRef<HTMLImageElement>(null);
+  const zoomShotRef = useRef<HTMLImageElement>(null);
+  const zoomStageRef = useRef<HTMLDivElement>(null);
   const dragStartRef = useRef<{ x: number; y: number } | null>(null);
   const sourceFileRef = useRef<File | null>(null);
   const [entries, setEntries] = useState<LeaderboardEntry[]>([]);
@@ -129,6 +178,15 @@ export function LeaderboardPanel({
     thresholdRatio: 0.85,
   });
   const [showUpload, setShowUpload] = useState(false);
+  const [helpUpload, setHelpUpload] = useState(false);
+  const [helpTarget, setHelpTarget] = useState<{
+    id: number;
+    name: string;
+  } | null>(null);
+  const [roster, setRoster] = useState<Array<{ id: number; name: string }>>(
+    [],
+  );
+  const [rosterQuery, setRosterQuery] = useState("");
   const [imageData, setImageData] = useState<string | null>(null);
   const [imageSource, setImageSource] = useState<File | string | null>(null);
   const [ocrNameText, setOcrNameText] = useState("");
@@ -156,6 +214,11 @@ export function LeaderboardPanel({
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const [recognizing, setRecognizing] = useState(false);
+  const [shotZoom, setShotZoom] = useState(false);
+  const [shotZoomLevel, setShotZoomLevel] = useState(2);
+  const [shotPanMode, setShotPanMode] = useState(true);
+  const [shotFitWidth, setShotFitWidth] = useState(320);
+  const [shotLayout, setShotLayout] = useState(0);
   const [viewer, setViewer] = useState<{
     name: string;
     power: number;
@@ -202,6 +265,80 @@ export function LeaderboardPanel({
     };
   }, [showUpload]);
 
+  useEffect(() => {
+    if (!showUpload || !helpUpload) return;
+    let alive = true;
+    void fetch("/api/members")
+      .then((res) => res.json())
+      .then((data: { members?: Array<{ id: number; name: string }> }) => {
+        if (!alive) return;
+        setRoster(
+          (data.members || []).filter((item) => item.id !== member?.id),
+        );
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [showUpload, helpUpload, member?.id]);
+
+  useEffect(() => {
+    if (!shotZoom) return;
+    const stage = zoomStageRef.current;
+    const update = () => {
+      const width = stage?.clientWidth ?? 320;
+      setShotFitWidth(Math.max(240, width));
+      setShotLayout((n) => n + 1);
+    };
+    update();
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    window.addEventListener("resize", update);
+    return () => {
+      document.body.style.overflow = previous;
+      window.removeEventListener("resize", update);
+    };
+  }, [shotZoom]);
+
+  const uploadName = helpUpload ? (helpTarget?.name ?? "") : (member?.name ?? "");
+  const uploadReady = Boolean(member) && (!helpUpload || Boolean(helpTarget));
+  const rosterNeedle = rosterQuery.trim();
+  const visibleRoster = rosterNeedle
+    ? roster.filter((item) => item.name.includes(rosterNeedle))
+    : roster;
+
+  function resetUploadDraft() {
+    resetPowerState();
+    resetNameState();
+    setImageData(null);
+    setImageSource(null);
+    sourceFileRef.current = null;
+    setProfession(null);
+    setStatus("");
+    setError("");
+    setDraftRect(null);
+    setShotZoom(false);
+  }
+
+  function openShotZoom() {
+    setShotZoom(true);
+    setShotZoomLevel(2);
+    setShotPanMode(true);
+    setShotLayout((n) => n + 1);
+  }
+
+  function openUpload(help: boolean) {
+    if (showUpload && helpUpload === help) {
+      setShowUpload(false);
+      return;
+    }
+    resetUploadDraft();
+    setHelpUpload(help);
+    setHelpTarget(null);
+    setRosterQuery("");
+    setShowUpload(true);
+  }
+
   function resetNameState() {
     setOcrNameText("");
     setNamePreview(null);
@@ -243,7 +380,8 @@ export function LeaderboardPanel({
   }
 
   function onBoxPointerDown(e: React.PointerEvent<HTMLImageElement>) {
-    if (!member || !imageSource || !imageData || recognizing) return;
+    if (!member || !uploadReady || !imageSource || !imageData || recognizing) return;
+    if (shotZoom && shotPanMode) return;
     const start = clientToImageRatio(e.currentTarget, e.clientX, e.clientY);
     if (!start) return;
     dragStartRef.current = start;
@@ -266,7 +404,7 @@ export function LeaderboardPanel({
   async function onBoxPointerUp(e: React.PointerEvent<HTMLImageElement>) {
     const start = dragStartRef.current;
     dragStartRef.current = null;
-    if (!start || !member || !imageSource || !imageData) {
+    if (!start || !member || !uploadReady || !imageSource || !imageData) {
       setDraftRect(null);
       return;
     }
@@ -312,7 +450,7 @@ export function LeaderboardPanel({
         setClickStep("name");
         resetNameState();
         setStatus(
-          `战力已识别：${powerOcr.combatPower}。请只框自己的名字「${member.name}」，不要带上称号和其他字符`,
+          `战力已识别：${powerOcr.combatPower}。请只框「${uploadName}」的名字，不要带上称号和其他字符`,
         );
         return;
       }
@@ -322,19 +460,19 @@ export function LeaderboardPanel({
       const nameOcr = await recognizeNameInRect(
         sourceFileRef.current ?? imageSource,
         box,
-        member.name,
+        uploadName,
       );
       setOcrNameText(nameOcr.nameText);
       setNamePreview(nameOcr.previewDataUrl);
 
-      const nameHit = extractDetectedName(nameOcr.nameText, member.name);
+      const nameHit = extractDetectedName(nameOcr.nameText, uploadName);
       setPreviewNameOk(nameHit.matched);
 
       if (!nameHit.matched) {
         setStatus(
           nameHit.detectedName
-            ? `框选区域识别为「${nameHit.detectedName}」，与账号「${member.name}」不一致，请框住本人名字`
-            : `未识别到「${member.name}」，请对准角色名再框一次`,
+            ? `框选区域识别为「${nameHit.detectedName}」，与「${uploadName}」不一致，请框住该角色的名字`
+            : `未识别到「${uploadName}」，请对准角色名再框一次`,
         );
         return;
       }
@@ -342,7 +480,7 @@ export function LeaderboardPanel({
       if (powersOk && powerTop != null) {
         setCombatPower(powerTop);
         setStatus(
-          `校验通过：${member.name} · 战力 ${powerTop}，可以提交上榜`,
+          `校验通过：${uploadName} · 战力 ${powerTop}，可以提交上榜`,
         );
       } else {
         setClickStep("power");
@@ -391,6 +529,7 @@ export function LeaderboardPanel({
 
   const canSubmit =
     Boolean(member) &&
+    uploadReady &&
     previewNameOk === true &&
     powersOk === true &&
     combatPower != null &&
@@ -402,12 +541,16 @@ export function LeaderboardPanel({
       setError("请先选择身份登录");
       return;
     }
+    if (helpUpload && !helpTarget) {
+      setError("请先选择要帮的成员");
+      return;
+    }
     if (!profession) {
       setError("请选择职业");
       return;
     }
     if (!canSubmit) {
-      setError("请先框选战斗力数字，再框选自己的名字通过校验");
+      setError("请先框选战斗力数字，再框选角色名字通过校验");
       return;
     }
     setBusy(true);
@@ -427,6 +570,7 @@ export function LeaderboardPanel({
           powerTop,
           profession,
           imageData: imageForSave,
+          targetMemberId: helpUpload && helpTarget ? helpTarget.id : member.id,
         }),
       });
       const data = await res.json();
@@ -436,7 +580,11 @@ export function LeaderboardPanel({
       }
       setEntries(data.board.entries);
       setStats(data.board.stats);
-      setMessage(`已更新战力：${data.combatPower}`);
+      setMessage(
+        helpUpload && helpTarget
+          ? `已帮「${helpTarget.name}」更新战力：${data.combatPower}`
+          : `已更新战力：${data.combatPower}`,
+      );
       setShowUpload(false);
     } catch {
       setError("网络错误");
@@ -566,15 +714,25 @@ export function LeaderboardPanel({
 
         {member && (
           <>
-            <button
-              type="button"
-              className="lb-cta"
-              onClick={() => setShowUpload((v) => !v)}
-            >
-              我要上榜
-            </button>
+            <div className="lb-cta-row" style={ctaRowStyle}>
+              <button
+                type="button"
+                className="lb-cta"
+                onClick={() => openUpload(false)}
+              >
+                我要上榜
+              </button>
+              <button
+                type="button"
+                className="lb-cta-secondary"
+                style={helpUploadButtonStyle}
+                onClick={() => openUpload(true)}
+              >
+                帮他上传
+              </button>
+            </div>
             <p className="lb-hint">
-              上传本人战斗力截图，按提示一步一步框选战力和名字
+              上传本人战斗力截图，或帮别人用他的截图上榜。按提示一步一步框选战力和名字
             </p>
           </>
         )}
@@ -588,8 +746,68 @@ export function LeaderboardPanel({
         {member && showUpload && (
           <section className="mt-4 rounded-2xl border border-[var(--border-soft)] bg-[rgba(18,22,34,0.95)] p-4">
             <h2 className="text-sm font-medium text-[var(--text-muted)]">
-              上传本人战力截图
+              {helpUpload
+                ? helpTarget
+                  ? `帮「${helpTarget.name}」上传战力截图`
+                  : "帮他上传战力截图"
+                : "上传本人战力截图"}
             </h2>
+            {helpUpload && (
+              <div className="mt-3">
+                {helpTarget ? (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#e8a84a]/50 bg-[#2a2416] px-3 py-2">
+                    <p className="text-sm text-[#f6edd4]">
+                      正在帮「{helpTarget.name}」上传，请用他的截图
+                    </p>
+                    <button
+                      type="button"
+                      className="lb-switch-btn"
+                      style={switchMemberButtonStyle}
+                      onClick={() => {
+                        resetUploadDraft();
+                        setHelpTarget(null);
+                      }}
+                    >
+                      换人
+                    </button>
+                  </div>
+                ) : (
+                  <>
+                    <p className="text-sm text-[var(--text-muted)]">
+                      先选要帮的成员，再用他的截图框选战力和名字
+                    </p>
+                    <input
+                      className="field mt-2"
+                      placeholder="搜索成员名字"
+                      value={rosterQuery}
+                      onChange={(e) => setRosterQuery(e.target.value)}
+                    />
+                    <div className="mt-3 flex max-h-56 flex-wrap content-start gap-2 overflow-y-auto">
+                      {visibleRoster.map((item) => (
+                        <button
+                          key={item.id}
+                          type="button"
+                          className="member-chip"
+                          onClick={() => {
+                            resetUploadDraft();
+                            setHelpTarget(item);
+                          }}
+                        >
+                          <span className="text-sm font-medium">{item.name}</span>
+                        </button>
+                      ))}
+                      {visibleRoster.length === 0 && (
+                        <p className="text-sm text-[var(--text-muted)]">
+                          {rosterNeedle ? "没有叫这个名字的成员" : "暂无可选成员"}
+                        </p>
+                      )}
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
+            {uploadReady && (
+            <>
             <fieldset className="mt-3">
               <legend className="text-xs text-[var(--text-muted)]">
                 职业（单选）
@@ -621,10 +839,10 @@ export function LeaderboardPanel({
             </fieldset>
             <ol className="mt-3 grid gap-2">
               {[
-                "选择自己的职业",
+                helpUpload ? "选择他的职业" : "选择自己的职业",
                 "上传完整游戏界面截图",
                 "框选战斗力数字",
-                `框选自己的名字「${member.name}」`,
+                `框选名字「${uploadName}」`,
               ].map((label, index) => {
                 const stepNo = index + 1;
                 const current =
@@ -668,14 +886,18 @@ export function LeaderboardPanel({
               </p>
               <p className="mt-2 text-2xl font-bold leading-snug text-[#fff6df]">
                 {!profession
-                  ? "先点选你的职业"
+                  ? helpUpload
+                    ? "先点选他的职业"
+                    : "先点选你的职业"
                   : !imageData
-                    ? "上传或粘贴本人截图"
+                    ? helpUpload
+                      ? "上传或粘贴他的截图"
+                      : "上传或粘贴本人截图"
                     : !powersOk
                       ? "请框住战斗力数字"
                       : previewNameOk === true
                         ? "战力和名字都对上了"
-                        : `请框住自己的名字「${member.name}」`}
+                        : `请框住名字「${uploadName}」`}
               </p>
               <p className="mt-2 text-lg font-medium leading-7 text-[#f6edd4]">
                 {!profession
@@ -686,7 +908,7 @@ export function LeaderboardPanel({
                       ? "在下面的截图上按住拖出一个框，只框战斗力数字，不要带上称号和其他字符。数字是 4 到 6 位。"
                       : previewNameOk === true
                         ? "确认职业后，点提交上榜。"
-                        : "再拖一个框，只框自己的名字，不要带上称号和其他字符。"}
+                        : "再拖一个框，只框名字，不要带上称号和其他字符。"}
               </p>
               {!imageData && (examples.power || examples.name) && (
                 <div className="mt-3 grid gap-3 sm:grid-cols-2">
@@ -802,11 +1024,12 @@ export function LeaderboardPanel({
                   <img
                     ref={shotRef}
                     src={imageData}
-                    alt="战力截图，先框选战斗力数字，再框选自己的名字"
+                    alt="战力截图，先框选战斗力数字，再框选名字"
                     draggable={false}
                     className={`block max-h-64 max-w-full touch-none rounded-lg object-contain ${
                       recognizing ? "opacity-70" : "cursor-crosshair"
                     }`}
+                    onLoad={() => setShotLayout((n) => n + 1)}
                     onPointerDown={onBoxPointerDown}
                     onPointerMove={onBoxPointerMove}
                     onPointerUp={onBoxPointerUp}
@@ -824,7 +1047,7 @@ export function LeaderboardPanel({
                       style={boxStyle(shotRef.current, nameRect)}
                     />
                   )}
-                  {draftRect && shotRef.current && (
+                  {draftRect && shotRef.current && !shotZoom && (
                     <span
                       className="pointer-events-none absolute border-2 border-white/80 bg-white/10"
                       style={boxStyle(shotRef.current, draftRect)}
@@ -837,6 +1060,16 @@ export function LeaderboardPanel({
                 </p>
               )}
             </div>
+            {imageData && (
+              <button
+                type="button"
+                className="lb-zoom-open"
+                style={zoomOpenButtonStyle}
+                onClick={openShotZoom}
+              >
+                放大图片框选
+              </button>
+            )}
 
             {(powerPreview || namePreview) && (
               <div className="mt-3 flex flex-wrap items-center gap-4 text-xs text-[var(--text-muted)]">
@@ -897,7 +1130,7 @@ export function LeaderboardPanel({
               >
                 {busy ? "提交中…" : "提交上榜"}
               </button>
-              {myEntry && (
+              {!helpUpload && myEntry && (
                 <button
                   type="button"
                   className="btn-ghost text-sm"
@@ -936,6 +1169,8 @@ export function LeaderboardPanel({
                 </span>
               )}
             </div>
+            </>
+            )}
           </section>
         )}
 
@@ -1004,6 +1239,111 @@ export function LeaderboardPanel({
           {stats.count > 0 && " · 低于合格线的名字标红"}
         </p>
       </div>
+
+        {shotZoom && imageData && (
+          <div className="lb-zoom-overlay" role="dialog" aria-modal="true" aria-label="放大图片框选">
+            <p className="lb-zoom-step">
+              {!powersOk
+                ? "先框战斗力数字"
+                : previewNameOk === true
+                  ? "战力和名字都对上了"
+                  : `再框名字「${uploadName}」`}
+            </p>
+            <p className="lb-zoom-help">
+              {shotPanMode
+                ? "现在可以拖动画面。移到要框的位置后，点「开始框选」。"
+                : "按住拖出一个框。框完后如需换位置，点「移动画面」。"}
+            </p>
+            <div className="lb-zoom-tools">
+              <button
+                type="button"
+                className={shotPanMode ? "lb-zoom-tool is-on" : "lb-zoom-tool"}
+                onClick={() => setShotPanMode(true)}
+              >
+                移动画面
+              </button>
+              <button
+                type="button"
+                className={!shotPanMode ? "lb-zoom-tool is-on" : "lb-zoom-tool"}
+                onClick={() => setShotPanMode(false)}
+              >
+                开始框选
+              </button>
+              <button
+                type="button"
+                className="lb-zoom-tool"
+                onClick={() => {
+                  setShotZoomLevel((level) => Math.min(3, level + 0.5));
+                  setShotLayout((n) => n + 1);
+                }}
+              >
+                放大
+              </button>
+              <button
+                type="button"
+                className="lb-zoom-tool"
+                onClick={() => {
+                  setShotZoomLevel((level) => Math.max(1, level - 0.5));
+                  setShotLayout((n) => n + 1);
+                }}
+              >
+                缩小
+              </button>
+            </div>
+            <div
+              ref={zoomStageRef}
+              className="lb-zoom-stage"
+              onScroll={() => setShotLayout((n) => n + 1)}
+            >
+              <div
+                className="relative inline-block"
+                style={{ width: shotFitWidth * shotZoomLevel }}
+              >
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  ref={zoomShotRef}
+                  src={imageData}
+                  alt="放大后的战力截图，可移动画面并框选"
+                  draggable={false}
+                  className={`block h-auto w-full rounded-lg ${
+                    shotPanMode ? "cursor-grab" : "touch-none cursor-crosshair"
+                  } ${recognizing ? "opacity-70" : ""}`}
+                  onLoad={() => setShotLayout((n) => n + 1)}
+                  onPointerDown={onBoxPointerDown}
+                  onPointerMove={onBoxPointerMove}
+                  onPointerUp={onBoxPointerUp}
+                  onPointerCancel={onBoxPointerUp}
+                />
+                {powerRect && zoomShotRef.current && shotLayout >= 0 && (
+                  <span
+                    className="pointer-events-none absolute border-2 border-[#fbbf24] bg-[rgba(251,191,36,0.18)]"
+                    style={boxStyle(zoomShotRef.current, powerRect)}
+                  />
+                )}
+                {nameRect && zoomShotRef.current && (
+                  <span
+                    className="pointer-events-none absolute border-2 border-[#5eead4] bg-[rgba(94,234,212,0.18)]"
+                    style={boxStyle(zoomShotRef.current, nameRect)}
+                  />
+                )}
+                {draftRect && zoomShotRef.current && (
+                  <span
+                    className="pointer-events-none absolute border-2 border-white/80 bg-white/10"
+                    style={boxStyle(zoomShotRef.current, draftRect)}
+                  />
+                )}
+              </div>
+            </div>
+            {status && <p className="lb-zoom-status">{status}</p>}
+            <button
+              type="button"
+              className="lb-zoom-close"
+              onClick={() => setShotZoom(false)}
+            >
+              关闭
+            </button>
+          </div>
+        )}
 
         {exampleViewer && (
           <div className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-black/90 px-4 py-6">

@@ -1017,24 +1017,196 @@ select {
   vertical-align: middle;
 }
 
-.lb-cta {
-  display: block;
-  width: 100%;
+.lb-cta-row {
+  display: grid;
+  gap: 10px;
   margin-top: 22px;
-  border: none;
+}
+
+.lb-cta,
+.lb-cta-secondary {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 52px;
+  margin-top: 0;
   border-radius: 999px;
   padding: 14px 18px;
   font-size: 1.05rem;
   font-weight: 800;
-  letter-spacing: 0.06em;
-  color: #2a1c05;
+  letter-spacing: 0.08em;
   cursor: pointer;
+  transition:
+    filter 0.15s ease,
+    transform 0.15s ease,
+    box-shadow 0.15s ease;
+}
+
+.lb-cta {
+  border: none;
+  color: #2a1c05;
   background: linear-gradient(90deg, #f6e27a, #e8a84a 55%, #f0c35a);
   box-shadow: 0 0 28px rgba(232, 168, 74, 0.35);
 }
 
 .lb-cta:hover {
   filter: brightness(1.05);
+}
+
+.lb-cta-secondary {
+  color: #fff6df;
+  border: 1px solid #f0c35a;
+  background:
+    linear-gradient(180deg, rgba(255, 244, 210, 0.34) 0%, rgba(255, 244, 210, 0) 48%),
+    linear-gradient(180deg, #9a7024 0%, #6a4c16 46%, #3f2d0e 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 244, 210, 0.5),
+    inset 0 -2px 0 rgba(0, 0, 0, 0.28),
+    0 10px 22px rgba(0, 0, 0, 0.34),
+    0 0 22px rgba(232, 168, 74, 0.28);
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.35);
+}
+
+.lb-cta-secondary:hover {
+  filter: brightness(1.08);
+}
+
+.lb-cta:active,
+.lb-cta-secondary:active {
+  transform: translateY(1px);
+}
+
+.lb-cta:focus-visible,
+.lb-cta-secondary:focus-visible {
+  outline: 2px solid #f6e27a;
+  outline-offset: 3px;
+}
+
+.lb-switch-btn {
+  flex: none;
+  min-height: 36px;
+  border-radius: 999px;
+  padding: 8px 14px;
+  border: 1px solid #f0c35a;
+  background: linear-gradient(180deg, #8a6420, #4a3510);
+  color: #fff6df;
+  font-size: 0.875rem;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: inset 0 1px 0 rgba(255, 244, 210, 0.35);
+}
+
+.lb-switch-btn:hover {
+  filter: brightness(1.08);
+}
+
+.lb-zoom-open {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 52px;
+  margin-top: 12px;
+  border-radius: 999px;
+  border: 1px solid #f0c35a;
+  padding: 14px 18px;
+  color: #fff6df;
+  font-size: 1.05rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  cursor: pointer;
+  background:
+    linear-gradient(180deg, rgba(255, 244, 210, 0.34) 0%, rgba(255, 244, 210, 0) 48%),
+    linear-gradient(180deg, #9a7024 0%, #6a4c16 46%, #3f2d0e 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 244, 210, 0.5),
+    inset 0 -2px 0 rgba(0, 0, 0, 0.28),
+    0 10px 22px rgba(0, 0, 0, 0.34);
+}
+
+.lb-zoom-open:hover {
+  filter: brightness(1.08);
+}
+
+.lb-zoom-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 12px 16px;
+  background: rgba(5, 7, 12, 0.96);
+}
+
+.lb-zoom-step {
+  margin: 0;
+  text-align: center;
+  color: #fff6df;
+  font-size: 1.35rem;
+  font-weight: 800;
+}
+
+.lb-zoom-help,
+.lb-zoom-status {
+  margin: 0;
+  text-align: center;
+  color: #f6edd4;
+  font-size: 0.95rem;
+  font-weight: 600;
+  line-height: 1.45;
+}
+
+.lb-zoom-tools {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.lb-zoom-tool {
+  min-height: 44px;
+  border-radius: 14px;
+  border: 1px solid rgba(240, 195, 90, 0.7);
+  background: #2a2416;
+  color: #f6edd4;
+  font-size: 1rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.lb-zoom-tool.is-on {
+  color: #2a1c05;
+  border-color: #f8e2a8;
+  background: linear-gradient(180deg, #ffe7a8, #e8a84a 58%, #c4892a);
+}
+
+.lb-zoom-stage {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  border-radius: 16px;
+  border: 1px solid rgba(240, 195, 90, 0.35);
+  background: #05070c;
+  -webkit-overflow-scrolling: touch;
+}
+
+.lb-zoom-close {
+  width: min(100%, 480px);
+  height: 72px;
+  margin: 0 auto;
+  border-radius: 22px;
+  border: 1px solid #f8e2a8;
+  color: #2a1c05;
+  font-size: 1.5rem;
+  font-weight: 800;
+  letter-spacing: 0.28em;
+  cursor: pointer;
+  background: linear-gradient(180deg, #ffe7a8 0%, #f0c15a 42%, #d4922e 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.72),
+    inset 0 -3px 0 rgba(120, 70, 10, 0.28),
+    0 10px 24px rgba(0, 0, 0, 0.45);
 }
 
 .lb-hint {
