@@ -458,7 +458,7 @@ export function parseCombatPowerScreenshot(
       combatPower: powerTop,
       powerTop,
       detectedName: null,
-      error: "请先在截图上框选自己的角色名",
+      error: "请先在截图上框选角色名",
     };
   }
 
@@ -469,7 +469,7 @@ export function parseCombatPowerScreenshot(
       powerTop,
       detectedName: nameResult.detectedName,
       error: nameResult.detectedName
-        ? `框选区域识别为「${nameResult.detectedName}」，与账号「${expectedName}」不一致，请框住本人名字`
+        ? `框选区域识别为「${nameResult.detectedName}」，与「${expectedName}」不一致，请框住该角色的名字`
         : `框选区域未识别到「${expectedName}」，请对准角色名再框一次`,
     };
   }

@@ -1017,10 +1017,16 @@ select {
   vertical-align: middle;
 }
 
+.lb-cta-row {
+  display: grid;
+  gap: 10px;
+  margin-top: 22px;
+}
+
 .lb-cta {
   display: block;
   width: 100%;
-  margin-top: 22px;
+  margin-top: 0;
   border: none;
   border-radius: 999px;
   padding: 14px 18px;
@@ -1035,6 +1041,25 @@ select {
 
 .lb-cta:hover {
   filter: brightness(1.05);
+}
+
+.lb-cta-secondary {
+  display: block;
+  width: 100%;
+  border-radius: 999px;
+  padding: 14px 18px;
+  font-size: 1.05rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: #f6edd4;
+  cursor: pointer;
+  border: 1px solid rgba(232, 168, 74, 0.72);
+  background: rgba(42, 36, 22, 0.92);
+  box-shadow: 0 0 18px rgba(232, 168, 74, 0.16);
+}
+
+.lb-cta-secondary:hover {
+  filter: brightness(1.08);
 }
 
 .lb-hint {

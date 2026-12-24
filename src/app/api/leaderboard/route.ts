@@ -3,6 +3,7 @@ import { getAdminSession, requireMemberSession } from "@/lib/auth";
 import {
   deleteLeaderboardEntry,
   getLeaderboardBoard,
+  getMemberById,
   upsertLeaderboardEntry,
 } from "@/lib/db";
 import { parseCombatPowerScreenshot } from "@/lib/leaderboard/parse";
@@ -46,9 +47,24 @@ export async function POST(request: Request) {
 
   if (!ocrNameText.trim()) {
     return NextResponse.json(
-      { error: "请先在截图上框选自己的角色名完成校验" },
+      { error: "请先在截图上框选角色名完成校验" },
       { status: 400 },
     );
+  }
+
+  const targetMemberId = Number(body?.targetMemberId);
+  let targetId = member.id;
+  let targetName = member.name;
+  if (Number.isFinite(targetMemberId) && targetMemberId > 0) {
+    const target = getMemberById(targetMemberId);
+    if (!target || target.status === "exited") {
+      return NextResponse.json(
+        { error: "要帮的成员不存在或已清退" },
+        { status: 404 },
+      );
+    }
+    targetId = target.id;
+    targetName = target.name;
   }
 
   const parsed = parseCombatPowerScreenshot(
@@ -57,7 +73,7 @@ export async function POST(request: Request) {
       powerTop,
       powerTopText: ocrPowerTopText || ocrText,
     },
-    member.name,
+    targetName,
   );
   if (!parsed.ok || parsed.combatPower == null) {
     return NextResponse.json(
@@ -72,10 +88,10 @@ export async function POST(request: Request) {
   }
 
   upsertLeaderboardEntry({
-    memberId: member.id,
-    memberName: member.name,
+    memberId: targetId,
+    memberName: targetName,
     combatPower: parsed.combatPower,
-    ocrName: parsed.detectedName || member.name,
+    ocrName: parsed.detectedName || targetName,
     profession,
     imageData,
   });
@@ -84,6 +100,8 @@ export async function POST(request: Request) {
     ok: true,
     combatPower: parsed.combatPower,
     detectedName: parsed.detectedName,
+    memberId: targetId,
+    memberName: targetName,
     board: getLeaderboardBoard(),
   });
 }
