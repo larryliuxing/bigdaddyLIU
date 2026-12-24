@@ -1101,6 +1101,114 @@ select {
   filter: brightness(1.08);
 }
 
+.lb-zoom-open {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 52px;
+  margin-top: 12px;
+  border-radius: 999px;
+  border: 1px solid #f0c35a;
+  padding: 14px 18px;
+  color: #fff6df;
+  font-size: 1.05rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  cursor: pointer;
+  background:
+    linear-gradient(180deg, rgba(255, 244, 210, 0.34) 0%, rgba(255, 244, 210, 0) 48%),
+    linear-gradient(180deg, #9a7024 0%, #6a4c16 46%, #3f2d0e 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 244, 210, 0.5),
+    inset 0 -2px 0 rgba(0, 0, 0, 0.28),
+    0 10px 22px rgba(0, 0, 0, 0.34);
+}
+
+.lb-zoom-open:hover {
+  filter: brightness(1.08);
+}
+
+.lb-zoom-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 12px 16px;
+  background: rgba(5, 7, 12, 0.96);
+}
+
+.lb-zoom-step {
+  margin: 0;
+  text-align: center;
+  color: #fff6df;
+  font-size: 1.35rem;
+  font-weight: 800;
+}
+
+.lb-zoom-help,
+.lb-zoom-status {
+  margin: 0;
+  text-align: center;
+  color: #f6edd4;
+  font-size: 0.95rem;
+  font-weight: 600;
+  line-height: 1.45;
+}
+
+.lb-zoom-tools {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.lb-zoom-tool {
+  min-height: 44px;
+  border-radius: 14px;
+  border: 1px solid rgba(240, 195, 90, 0.7);
+  background: #2a2416;
+  color: #f6edd4;
+  font-size: 1rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.lb-zoom-tool.is-on {
+  color: #2a1c05;
+  border-color: #f8e2a8;
+  background: linear-gradient(180deg, #ffe7a8, #e8a84a 58%, #c4892a);
+}
+
+.lb-zoom-stage {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  border-radius: 16px;
+  border: 1px solid rgba(240, 195, 90, 0.35);
+  background: #05070c;
+  -webkit-overflow-scrolling: touch;
+}
+
+.lb-zoom-close {
+  width: min(100%, 480px);
+  height: 72px;
+  margin: 0 auto;
+  border-radius: 22px;
+  border: 1px solid #f8e2a8;
+  color: #2a1c05;
+  font-size: 1.5rem;
+  font-weight: 800;
+  letter-spacing: 0.28em;
+  cursor: pointer;
+  background: linear-gradient(180deg, #ffe7a8 0%, #f0c15a 42%, #d4922e 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.72),
+    inset 0 -3px 0 rgba(120, 70, 10, 0.28),
+    0 10px 24px rgba(0, 0, 0, 0.45);
+}
+
 .lb-hint {
   margin-top: 10px;
   text-align: center;

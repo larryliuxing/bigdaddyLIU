@@ -119,6 +119,8 @@ export function LeaderboardPanel({
   const router = useRouter();
   const pasteRef = useRef<HTMLDivElement>(null);
   const shotRef = useRef<HTMLImageElement>(null);
+  const zoomShotRef = useRef<HTMLImageElement>(null);
+  const zoomStageRef = useRef<HTMLDivElement>(null);
   const dragStartRef = useRef<{ x: number; y: number } | null>(null);
   const sourceFileRef = useRef<File | null>(null);
   const [entries, setEntries] = useState<LeaderboardEntry[]>([]);
@@ -165,6 +167,11 @@ export function LeaderboardPanel({
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const [recognizing, setRecognizing] = useState(false);
+  const [shotZoom, setShotZoom] = useState(false);
+  const [shotZoomLevel, setShotZoomLevel] = useState(2);
+  const [shotPanMode, setShotPanMode] = useState(true);
+  const [shotFitWidth, setShotFitWidth] = useState(320);
+  const [shotLayout, setShotLayout] = useState(0);
   const [viewer, setViewer] = useState<{
     name: string;
     power: number;
@@ -228,6 +235,24 @@ export function LeaderboardPanel({
     };
   }, [showUpload, helpUpload, member?.id]);
 
+  useEffect(() => {
+    if (!shotZoom) return;
+    const stage = zoomStageRef.current;
+    const update = () => {
+      const width = stage?.clientWidth ?? 320;
+      setShotFitWidth(Math.max(240, width));
+      setShotLayout((n) => n + 1);
+    };
+    update();
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    window.addEventListener("resize", update);
+    return () => {
+      document.body.style.overflow = previous;
+      window.removeEventListener("resize", update);
+    };
+  }, [shotZoom]);
+
   const uploadName = helpUpload ? (helpTarget?.name ?? "") : (member?.name ?? "");
   const uploadReady = Boolean(member) && (!helpUpload || Boolean(helpTarget));
   const rosterNeedle = rosterQuery.trim();
@@ -245,6 +270,14 @@ export function LeaderboardPanel({
     setStatus("");
     setError("");
     setDraftRect(null);
+    setShotZoom(false);
+  }
+
+  function openShotZoom() {
+    setShotZoom(true);
+    setShotZoomLevel(2);
+    setShotPanMode(true);
+    setShotLayout((n) => n + 1);
   }
 
   function openUpload(help: boolean) {
@@ -301,6 +334,7 @@ export function LeaderboardPanel({
 
   function onBoxPointerDown(e: React.PointerEvent<HTMLImageElement>) {
     if (!member || !uploadReady || !imageSource || !imageData || recognizing) return;
+    if (shotZoom && shotPanMode) return;
     const start = clientToImageRatio(e.currentTarget, e.clientX, e.clientY);
     if (!start) return;
     dragStartRef.current = start;
@@ -946,6 +980,7 @@ export function LeaderboardPanel({
                     className={`block max-h-64 max-w-full touch-none rounded-lg object-contain ${
                       recognizing ? "opacity-70" : "cursor-crosshair"
                     }`}
+                    onLoad={() => setShotLayout((n) => n + 1)}
                     onPointerDown={onBoxPointerDown}
                     onPointerMove={onBoxPointerMove}
                     onPointerUp={onBoxPointerUp}
@@ -963,7 +998,7 @@ export function LeaderboardPanel({
                       style={boxStyle(shotRef.current, nameRect)}
                     />
                   )}
-                  {draftRect && shotRef.current && (
+                  {draftRect && shotRef.current && !shotZoom && (
                     <span
                       className="pointer-events-none absolute border-2 border-white/80 bg-white/10"
                       style={boxStyle(shotRef.current, draftRect)}
@@ -976,6 +1011,15 @@ export function LeaderboardPanel({
                 </p>
               )}
             </div>
+            {imageData && (
+              <button
+                type="button"
+                className="lb-zoom-open"
+                onClick={openShotZoom}
+              >
+                放大图片框选
+              </button>
+            )}
 
             {(powerPreview || namePreview) && (
               <div className="mt-3 flex flex-wrap items-center gap-4 text-xs text-[var(--text-muted)]">
@@ -1145,6 +1189,111 @@ export function LeaderboardPanel({
           {stats.count > 0 && " · 低于合格线的名字标红"}
         </p>
       </div>
+
+        {shotZoom && imageData && (
+          <div className="lb-zoom-overlay" role="dialog" aria-modal="true" aria-label="放大图片框选">
+            <p className="lb-zoom-step">
+              {!powersOk
+                ? "先框战斗力数字"
+                : previewNameOk === true
+                  ? "战力和名字都对上了"
+                  : `再框名字「${uploadName}」`}
+            </p>
+            <p className="lb-zoom-help">
+              {shotPanMode
+                ? "现在可以拖动画面。移到要框的位置后，点「开始框选」。"
+                : "按住拖出一个框。框完后如需换位置，点「移动画面」。"}
+            </p>
+            <div className="lb-zoom-tools">
+              <button
+                type="button"
+                className={shotPanMode ? "lb-zoom-tool is-on" : "lb-zoom-tool"}
+                onClick={() => setShotPanMode(true)}
+              >
+                移动画面
+              </button>
+              <button
+                type="button"
+                className={!shotPanMode ? "lb-zoom-tool is-on" : "lb-zoom-tool"}
+                onClick={() => setShotPanMode(false)}
+              >
+                开始框选
+              </button>
+              <button
+                type="button"
+                className="lb-zoom-tool"
+                onClick={() => {
+                  setShotZoomLevel((level) => Math.min(3, level + 0.5));
+                  setShotLayout((n) => n + 1);
+                }}
+              >
+                放大
+              </button>
+              <button
+                type="button"
+                className="lb-zoom-tool"
+                onClick={() => {
+                  setShotZoomLevel((level) => Math.max(1, level - 0.5));
+                  setShotLayout((n) => n + 1);
+                }}
+              >
+                缩小
+              </button>
+            </div>
+            <div
+              ref={zoomStageRef}
+              className="lb-zoom-stage"
+              onScroll={() => setShotLayout((n) => n + 1)}
+            >
+              <div
+                className="relative inline-block"
+                style={{ width: shotFitWidth * shotZoomLevel }}
+              >
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  ref={zoomShotRef}
+                  src={imageData}
+                  alt="放大后的战力截图，可移动画面并框选"
+                  draggable={false}
+                  className={`block h-auto w-full rounded-lg ${
+                    shotPanMode ? "cursor-grab" : "touch-none cursor-crosshair"
+                  } ${recognizing ? "opacity-70" : ""}`}
+                  onLoad={() => setShotLayout((n) => n + 1)}
+                  onPointerDown={onBoxPointerDown}
+                  onPointerMove={onBoxPointerMove}
+                  onPointerUp={onBoxPointerUp}
+                  onPointerCancel={onBoxPointerUp}
+                />
+                {powerRect && zoomShotRef.current && shotLayout >= 0 && (
+                  <span
+                    className="pointer-events-none absolute border-2 border-[#fbbf24] bg-[rgba(251,191,36,0.18)]"
+                    style={boxStyle(zoomShotRef.current, powerRect)}
+                  />
+                )}
+                {nameRect && zoomShotRef.current && (
+                  <span
+                    className="pointer-events-none absolute border-2 border-[#5eead4] bg-[rgba(94,234,212,0.18)]"
+                    style={boxStyle(zoomShotRef.current, nameRect)}
+                  />
+                )}
+                {draftRect && zoomShotRef.current && (
+                  <span
+                    className="pointer-events-none absolute border-2 border-white/80 bg-white/10"
+                    style={boxStyle(zoomShotRef.current, draftRect)}
+                  />
+                )}
+              </div>
+            </div>
+            {status && <p className="lb-zoom-status">{status}</p>}
+            <button
+              type="button"
+              className="lb-zoom-close"
+              onClick={() => setShotZoom(false)}
+            >
+              关闭
+            </button>
+          </div>
+        )}
 
         {exampleViewer && (
           <div className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-black/90 px-4 py-6">
