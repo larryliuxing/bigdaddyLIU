@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { useRouter } from "next/navigation";
 import type {
   LeaderboardEntry,
@@ -24,6 +24,53 @@ import {
 function formatPower(n: number) {
   return Math.round(n).toLocaleString("en-US");
 }
+
+const ctaRowStyle: CSSProperties = {
+  display: "grid",
+  gap: 10,
+  marginTop: 22,
+};
+
+const helpUploadButtonStyle: CSSProperties = {
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "center",
+  width: "100%",
+  minHeight: 52,
+  marginTop: 0,
+  borderRadius: 999,
+  padding: "14px 18px",
+  fontSize: "1.05rem",
+  fontWeight: 800,
+  letterSpacing: "0.08em",
+  cursor: "pointer",
+  color: "#fff6df",
+  border: "1px solid #f0c35a",
+  background:
+    "linear-gradient(180deg, rgba(255, 244, 210, 0.34) 0%, rgba(255, 244, 210, 0) 48%), linear-gradient(180deg, #9a7024 0%, #6a4c16 46%, #3f2d0e 100%)",
+  boxShadow:
+    "inset 0 1px 0 rgba(255, 244, 210, 0.5), inset 0 -2px 0 rgba(0, 0, 0, 0.28), 0 10px 22px rgba(0, 0, 0, 0.34), 0 0 22px rgba(232, 168, 74, 0.28)",
+  textShadow: "0 1px 0 rgba(0, 0, 0, 0.35)",
+};
+
+const switchMemberButtonStyle: CSSProperties = {
+  flex: "none",
+  minHeight: 36,
+  borderRadius: 999,
+  padding: "8px 14px",
+  border: "1px solid #f0c35a",
+  background: "linear-gradient(180deg, #8a6420, #4a3510)",
+  color: "#fff6df",
+  fontSize: "0.875rem",
+  fontWeight: 700,
+  cursor: "pointer",
+  boxShadow: "inset 0 1px 0 rgba(255, 244, 210, 0.35)",
+};
+
+const zoomOpenButtonStyle: CSSProperties = {
+  ...helpUploadButtonStyle,
+  marginTop: 12,
+};
 
 function clientToImageRatio(
   img: HTMLImageElement,
@@ -667,7 +714,7 @@ export function LeaderboardPanel({
 
         {member && (
           <>
-            <div className="lb-cta-row">
+            <div className="lb-cta-row" style={ctaRowStyle}>
               <button
                 type="button"
                 className="lb-cta"
@@ -678,6 +725,7 @@ export function LeaderboardPanel({
               <button
                 type="button"
                 className="lb-cta-secondary"
+                style={helpUploadButtonStyle}
                 onClick={() => openUpload(true)}
               >
                 帮他上传
@@ -714,6 +762,7 @@ export function LeaderboardPanel({
                     <button
                       type="button"
                       className="lb-switch-btn"
+                      style={switchMemberButtonStyle}
                       onClick={() => {
                         resetUploadDraft();
                         setHelpTarget(null);
@@ -1015,6 +1064,7 @@ export function LeaderboardPanel({
               <button
                 type="button"
                 className="lb-zoom-open"
+                style={zoomOpenButtonStyle}
                 onClick={openShotZoom}
               >
                 放大图片框选
