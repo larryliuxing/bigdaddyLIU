@@ -679,7 +679,7 @@ export function LeaderboardPanel({
                     </p>
                     <button
                       type="button"
-                      className="btn-ghost text-sm"
+                      className="lb-switch-btn"
                       onClick={() => {
                         resetUploadDraft();
                         setHelpTarget(null);
