@@ -23,6 +23,16 @@ export function isSoldAuctionItem(item: AuctionItem): boolean {
   return item.status === "sold" && soldPriceOf(item) > 0;
 }
 
+/** Stable key for one winner inside a session's results. */
+export function winnerResultKey(item: {
+  winnerMemberId: number | null;
+  winnerName: string | null;
+}): string {
+  return item.winnerMemberId != null && item.winnerMemberId > 0
+    ? `id:${item.winnerMemberId}`
+    : `name:${item.winnerName?.trim() || "unknown"}`;
+}
+
 export function groupAuctionResultsByWinner(items: AuctionItem[]): {
   winners: WinnerResultGroup[];
   unsold: AuctionItem[];
@@ -35,10 +45,7 @@ export function groupAuctionResultsByWinner(items: AuctionItem[]): {
       unsold.push(item);
       continue;
     }
-    const key =
-      item.winnerMemberId != null && item.winnerMemberId > 0
-        ? `id:${item.winnerMemberId}`
-        : `name:${item.winnerName?.trim() || "unknown"}`;
+    const key = winnerResultKey(item);
     const existing = winners.get(key);
     const price = soldPriceOf(item);
     if (existing) {
