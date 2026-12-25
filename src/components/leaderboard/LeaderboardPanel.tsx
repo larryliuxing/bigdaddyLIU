@@ -89,7 +89,21 @@ const cardListStyle: CSSProperties = {
   padding: 12,
 };
 
-function rankCardStyle(fail: boolean, me: boolean): CSSProperties {
+function rankCardStyle(fail: boolean, me: boolean, selected = false): CSSProperties {
+  if (selected) {
+    return {
+      display: "flex",
+      alignItems: "center",
+      gap: 12,
+      padding: "12px 14px",
+      borderRadius: 16,
+      border: "1px solid #ffe7a8",
+      background:
+        "linear-gradient(180deg, rgba(112, 86, 28, 0.98), rgba(42, 32, 12, 0.98))",
+      boxShadow:
+        "0 0 0 2px rgba(255, 231, 168, 0.9), 0 0 24px rgba(255, 214, 110, 0.55)",
+    };
+  }
   return {
     display: "flex",
     alignItems: "center",
@@ -108,6 +122,27 @@ function rankCardStyle(fail: boolean, me: boolean): CSSProperties {
       ? "0 0 0 1px rgba(255, 90, 78, 0.35)"
       : "inset 0 1px 0 rgba(255, 255, 255, 0.04)",
   };
+}
+
+function spotCheckNote(entry: LeaderboardEntry, compact = false) {
+  if (entry.spotCheckSelected) {
+    return (
+      <p className="mt-1 text-[11px] font-extrabold tracking-wide text-[#ffe7a8]">
+        随机战力抽查选中
+      </p>
+    );
+  }
+  if (entry.spotCheckPassedOn) {
+    return (
+      <p className="mt-1 text-[10px] font-medium leading-4 text-[#d8c48a]">
+        随机抽查通过
+        <span className={compact ? "mt-0.5 block" : ""}>
+          {compact ? entry.spotCheckPassedOn : ` · ${entry.spotCheckPassedOn}`}
+        </span>
+      </p>
+    );
+  }
+  return null;
 }
 
 const blockCloseStyle: CSSProperties = {
@@ -257,7 +292,25 @@ function podiumSlotStyle(): CSSProperties {
   };
 }
 
-function podiumCardStyle(rank: 1 | 2 | 3, fail: boolean): CSSProperties {
+function podiumCardStyle(
+  rank: 1 | 2 | 3,
+  fail: boolean,
+  selected = false,
+): CSSProperties {
+  if (selected) {
+    return {
+      width: "100%",
+      minHeight: rank === 1 ? 168 : rank === 2 ? 140 : 124,
+      borderRadius: "16px 16px 8px 8px",
+      background:
+        "linear-gradient(180deg, rgba(112, 86, 28, 0.98), rgba(42, 32, 12, 0.98))",
+      border: "1px solid #ffe7a8",
+      padding: "12px 8px 14px",
+      position: "relative",
+      boxShadow:
+        "0 0 0 2px rgba(255, 231, 168, 0.9), 0 0 24px rgba(255, 214, 110, 0.55)",
+    };
+  }
   return {
     width: "100%",
     minHeight: rank === 1 ? 168 : rank === 2 ? 140 : 124,
@@ -489,9 +542,13 @@ export function LeaderboardPanel({
     const timeout = window.setTimeout(() => {
       void load();
     }, 0);
+    const timer = window.setInterval(() => {
+      void load();
+    }, 8000);
     return () => {
       alive = false;
       window.clearTimeout(timeout);
+      window.clearInterval(timer);
     };
   }, []);
 
@@ -937,7 +994,11 @@ export function LeaderboardPanel({
           className={`lb-podium-card ${
             entry?.belowThreshold ? "is-fail" : ""
           }`}
-          style={podiumCardStyle(rank, Boolean(entry?.belowThreshold))}
+          style={podiumCardStyle(
+            rank,
+            Boolean(entry?.belowThreshold),
+            Boolean(entry?.spotCheckSelected),
+          )}
         >
           <RankCircle rank={rank} />
           {entry ? (
@@ -955,6 +1016,7 @@ export function LeaderboardPanel({
               <p className="mt-2 text-[10px] text-[var(--text-muted)]">
                 {entry.updatedAt}
               </p>
+              {spotCheckNote(entry, true)}
             </>
           ) : (
             <p className="mt-6 text-xs text-[var(--text-muted)]">虚位以待</p>
@@ -1532,6 +1594,7 @@ export function LeaderboardPanel({
                   style={rankCardStyle(
                     entry.belowThreshold,
                     Boolean(member && entry.memberId === member.id),
+                    Boolean(entry.spotCheckSelected),
                   )}
                 >
                   <RankCircle rank={entry.rank} />
@@ -1549,6 +1612,7 @@ export function LeaderboardPanel({
                         战力不合格，不分红
                       </p>
                     )}
+                    {spotCheckNote(entry)}
                   </div>
                   <div className="flex items-center gap-2">
                     <p className="lb-power">{formatPower(entry.combatPower)}</p>

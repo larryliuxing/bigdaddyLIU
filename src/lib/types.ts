@@ -339,6 +339,24 @@ export interface LeaderboardEntry {
   updatedAt: string;
   rank: number;
   belowThreshold: boolean;
+  /** Currently drawn for a random combat-power spot check. */
+  spotCheckSelected?: boolean;
+  /** Beijing date this member passed the current spot-check round. */
+  spotCheckPassedOn?: string | null;
+}
+
+export interface LeaderboardSpotCheckPerson {
+  memberId: number;
+  memberName: string;
+  combatPower: number;
+  rank: number;
+}
+
+export interface LeaderboardSpotCheckState {
+  selected: LeaderboardSpotCheckPerson[];
+  passedCount: number;
+  remainingCount: number;
+  total: number;
 }
 
 export interface LeaderboardMissingMember {
