@@ -1217,12 +1217,162 @@ select {
   line-height: 1.5;
 }
 
+.lb-switch {
+  position: relative;
+  flex: none;
+  width: 64px;
+  height: 36px;
+  border: 0;
+  border-radius: 999px;
+  background: #5c6478;
+  cursor: pointer;
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.35);
+}
+
+.lb-switch.is-on {
+  background: #c4b5fd;
+}
+
+.lb-switch-knob {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 30px;
+  height: 30px;
+  border-radius: 999px;
+  background: #f5c518;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.28);
+  transition: transform 0.18s ease;
+}
+
+.lb-switch.is-on .lb-switch-knob {
+  transform: translateX(28px);
+}
+
+.lb-switch:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.lb-shot-scroll {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  border-radius: 12px;
+}
+
+.lb-save-lines {
+  display: flex;
+  width: 100%;
+  min-height: 48px;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid #f8e2a8;
+  border-radius: 14px;
+  color: #2a1c05;
+  font-size: 1rem;
+  font-weight: 800;
+  cursor: pointer;
+  background: linear-gradient(180deg, #ffe7a8, #e8a84a 58%, #c4892a);
+}
+
+.lb-clear-image {
+  min-height: 40px;
+  border-radius: 12px;
+  border: 1px solid #f0c35a;
+  padding: 8px 14px;
+  color: #fff6df;
+  font-size: 0.9rem;
+  font-weight: 800;
+  cursor: pointer;
+  background: linear-gradient(180deg, #8a6420, #4a3510);
+  box-shadow: inset 0 1px 0 rgba(255, 244, 210, 0.35);
+}
+
+.lb-line-chip {
+  border-radius: 999px;
+  border: 1px solid rgba(232, 168, 74, 0.35);
+  padding: 2px 8px;
+  color: #f6edd4;
+  font-size: 11px;
+}
+
+.lb-block-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  padding: 24px;
+  background: rgba(5, 7, 12, 0.88);
+}
+
+.lb-block-text {
+  max-width: 22rem;
+  margin: 0;
+  text-align: center;
+  color: #fff6df;
+  font-size: 1.25rem;
+  font-weight: 800;
+  line-height: 1.55;
+}
+
+.lb-block-close {
+  width: min(100%, 280px);
+  min-height: 52px;
+  border: 1px solid #f8e2a8;
+  border-radius: 999px;
+  color: #2a1c05;
+  font-size: 1.1rem;
+  font-weight: 800;
+  cursor: pointer;
+  background: linear-gradient(180deg, #ffe7a8, #e8a84a 58%, #c4892a);
+}
+
 .lb-board {
   margin-top: 22px;
   border-radius: 18px;
   border: 1px solid var(--border-soft);
   background: rgba(18, 22, 34, 0.96);
   overflow: hidden;
+}
+
+.lb-card-list {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+}
+
+.lb-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  border: 1px solid rgba(232, 168, 74, 0.28);
+  background:
+    linear-gradient(180deg, rgba(42, 50, 74, 0.92), rgba(16, 20, 32, 0.96));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+}
+
+.lb-card.me {
+  border-color: rgba(232, 168, 74, 0.7);
+  box-shadow: 0 0 0 1px rgba(232, 168, 74, 0.18);
+}
+
+.lb-card.is-fail,
+.lb-podium-card.is-fail {
+  border-color: #ff5a4e;
+  background:
+    linear-gradient(180deg, rgba(92, 28, 32, 0.95), rgba(36, 14, 18, 0.98));
+  box-shadow: 0 0 0 1px rgba(255, 90, 78, 0.35);
+}
+
+.lb-card.is-fail .lb-power,
+.lb-podium-card.is-fail .text-xl {
+  color: #ff8d84;
 }
 
 .lb-board-head {

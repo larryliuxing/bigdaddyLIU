@@ -2,23 +2,33 @@ import { NextResponse } from "next/server";
 import { requireAdminSession } from "@/lib/auth";
 import {
   getLeaderboardBoard,
-  getLeaderboardThresholdPercent,
-  setLeaderboardThresholdPercent,
+  getLeaderboardPowerFilterEnabled,
+  getLeaderboardProfessionThresholds,
+  getLeaderboardUploadEnabled,
+  setLeaderboardPowerSettings,
 } from "@/lib/db";
-import { parseLeaderboardThresholdPercent } from "@/lib/leaderboard/threshold";
+import {
+  parseProfessionThresholds,
+  professionThresholdsComplete,
+} from "@/lib/leaderboard/powerGate";
 
 export const runtime = "nodejs";
+
+function settingsPayload() {
+  return {
+    filterEnabled: getLeaderboardPowerFilterEnabled(),
+    uploadEnabled: getLeaderboardUploadEnabled(),
+    professionThresholds: getLeaderboardProfessionThresholds(),
+    board: getLeaderboardBoard(),
+  };
+}
 
 export async function GET() {
   const admin = await requireAdminSession();
   if (!admin) {
     return NextResponse.json({ error: "需要管理员登录" }, { status: 401 });
   }
-  const thresholdPercent = getLeaderboardThresholdPercent();
-  return NextResponse.json({
-    thresholdPercent,
-    board: getLeaderboardBoard(),
-  });
+  return NextResponse.json(settingsPayload());
 }
 
 export async function PATCH(request: Request) {
@@ -27,19 +37,31 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ error: "需要管理员登录" }, { status: 401 });
   }
   const body = await request.json().catch(() => null);
-  const thresholdPercent = parseLeaderboardThresholdPercent(
-    body?.thresholdPercent,
+  const professionThresholds = parseProfessionThresholds(
+    body?.professionThresholds,
   );
-  if (thresholdPercent == null) {
+  const filterEnabled = Boolean(body?.filterEnabled);
+  const uploadEnabled = body?.uploadEnabled !== false;
+  if (filterEnabled && !professionThresholdsComplete(professionThresholds)) {
     return NextResponse.json(
-      { error: "百分比需在 1%–100% 之间" },
+      { error: "开启战力筛选前，请填好每个职业的战力合格线" },
       { status: 400 },
     );
   }
-  const saved = setLeaderboardThresholdPercent(thresholdPercent);
+  try {
+    setLeaderboardPowerSettings({
+      filterEnabled,
+      uploadEnabled,
+      professionThresholds,
+    });
+  } catch (error) {
+    return NextResponse.json(
+      { error: error instanceof Error ? error.message : "保存失败" },
+      { status: 400 },
+    );
+  }
   return NextResponse.json({
     ok: true,
-    thresholdPercent: saved,
-    board: getLeaderboardBoard(),
+    ...settingsPayload(),
   });
 }

@@ -10,19 +10,11 @@ function NameText({
   name,
   belowThreshold,
   isSelf,
-  thresholdPercent,
 }: {
   name: string;
   belowThreshold?: boolean;
   isSelf?: boolean;
-  thresholdPercent?: number;
 }) {
-  const percentLabel =
-    thresholdPercent != null && Number.isFinite(thresholdPercent)
-      ? Number.isInteger(thresholdPercent)
-        ? String(thresholdPercent)
-        : thresholdPercent.toFixed(1)
-      : null;
   return (
     <span
       className={
@@ -34,9 +26,7 @@ function NameText({
       }
       title={
         belowThreshold
-          ? percentLabel
-            ? `战力低于合格线（排行榜 ${percentLabel}% 均值）`
-            : "战力低于排行榜合格线"
+          ? "战力未达本职业合格线，或尚未上传战力，本场不分红"
           : undefined
       }
     >
@@ -56,6 +46,9 @@ export function DividendReportView({
   onTaxPercentChange,
   onCalculate,
   onSetItemMembers,
+  onLockPower,
+  onUnlockPower,
+  onRefreshPower,
   highlightMemberId,
 }: {
   report: DividendReport | null;
@@ -66,6 +59,9 @@ export function DividendReportView({
   onTaxPercentChange?: (v: number) => void;
   onCalculate?: () => void;
   onSetItemMembers?: (itemId: number, memberIds: number[]) => void;
+  onLockPower?: () => void;
+  onUnlockPower?: () => void;
+  onRefreshPower?: () => void;
   /** Logged-in member — highlight their shares so everyone can find their payout. */
   highlightMemberId?: number | null;
 }) {
@@ -79,13 +75,6 @@ export function DividendReportView({
 
   const below = new Set(report.belowThresholdMemberIds);
   const summary = report.summary;
-  const thresholdPercent = report.thresholdPercent;
-  const thresholdLabel =
-    thresholdPercent != null && Number.isFinite(thresholdPercent)
-      ? Number.isInteger(thresholdPercent)
-        ? String(thresholdPercent)
-        : thresholdPercent.toFixed(1)
-      : null;
   const myTotal =
     highlightMemberId != null
       ? report.totals.find((t) => t.memberId === highlightMemberId)
@@ -125,7 +114,7 @@ export function DividendReportView({
               <button
                 type="button"
                 className="rounded-xl bg-[#e23d4a] px-4 py-2 text-sm font-semibold disabled:opacity-50"
-                disabled={busy}
+                disabled={busy || Boolean(report.powerLocked)}
                 onClick={onCalculate}
               >
                 {report.calculated ? "按当前税率重算" : "计算分红"}
@@ -133,6 +122,49 @@ export function DividendReportView({
             </div>
           )}
         </div>
+        {editable && report.calculated && (
+          <div className="mt-4 rounded-xl border border-[var(--border-soft)] bg-[#121826] px-3 py-3">
+            <p className="text-sm font-semibold text-[#fff6df]">
+              {report.powerLocked ? "本场分红战力已锁定" : "本场分红战力未锁定"}
+            </p>
+            <p className="mt-1 text-xs leading-relaxed text-[var(--text-muted)]">
+              {report.powerLocked
+                ? "锁定后，即使不合格的人后来把战力更新到合格，本场也不补分红。需要改的话先解锁。"
+                : "现在可以锁定。若有人后来更新了战力，点刷新会按最新战力重算分红。"}
+            </p>
+            <div className="mt-3 flex flex-wrap gap-2">
+              {report.powerLocked ? (
+                <button
+                  type="button"
+                  className="rounded-xl border border-[#f0c35a] px-4 py-2 text-sm font-semibold text-[#fff6df] disabled:opacity-50"
+                  disabled={busy}
+                  onClick={onUnlockPower}
+                >
+                  解锁
+                </button>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    className="rounded-xl bg-[#e8a84a] px-4 py-2 text-sm font-semibold text-[#2a1c05] disabled:opacity-50"
+                    disabled={busy}
+                    onClick={onLockPower}
+                  >
+                    锁定
+                  </button>
+                  <button
+                    type="button"
+                    className="rounded-xl border border-[#f0c35a] px-4 py-2 text-sm font-semibold text-[#fff6df] disabled:opacity-50"
+                    disabled={busy}
+                    onClick={onRefreshPower}
+                  >
+                    刷新战力并重算分红
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+        )}
         <div className="mt-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-4 text-sm">
           <div className="rounded-xl bg-[#121826] px-3 py-2">
             <p className="text-xs text-[var(--text-muted)]">成交总额</p>
@@ -168,9 +200,7 @@ export function DividendReportView({
         )}
         {below.size > 0 && (
           <p className="mt-3 text-xs text-[var(--accent-crimson)]">
-            标红名字为战力低于排行榜合格线
-            {thresholdLabel ? `（均值 ${thresholdLabel}%）` : ""}
-            ，方便管理员核对是否纳入分红。
+            标红名字为战力未达本职业合格线，或尚未上传战力。这些人留在名单里，分红为 0，份额平分给其他人。
           </p>
         )}
       </section>
@@ -195,7 +225,8 @@ export function DividendReportView({
               <p className="mt-1 text-xs text-[var(--text-muted)]">
                 成交 {money(group.soldPrice)} · 税{" "}
                 {money(group.taxAmount)}（{(group.taxRate * 100).toFixed(1)}%）
-                · 分红池 {money(group.poolAmount)} · {group.lines.length} 人平分
+                · 分红池 {money(group.poolAmount)} ·{" "}
+                {group.lines.filter((line) => line.shareAmount > 0).length} 人平分
               </p>
             </div>
             <ul className="divide-y divide-[var(--border-soft)]">
@@ -214,7 +245,6 @@ export function DividendReportView({
                       name={line.memberName}
                       belowThreshold={line.belowThreshold}
                       isSelf={isSelf}
-                      thresholdPercent={thresholdPercent}
                     />
                     <span className="tabular-nums text-[var(--accent-gold)]">
                       {money(line.shareAmount)}
@@ -228,7 +258,7 @@ export function DividendReportView({
                 </li>
               )}
             </ul>
-            {editable && onSetItemMembers && (
+            {editable && onSetItemMembers && !report.powerLocked && (
               <div className="border-t border-[var(--border-soft)] px-4 py-3">
                 <p className="mb-2 text-xs text-[var(--text-muted)]">
                   调整本拍品分红成员（可增删，战力不合格已标红）
@@ -297,7 +327,6 @@ export function DividendReportView({
                   name={entry.memberName}
                   belowThreshold={entry.belowThreshold}
                   isSelf={isSelf}
-                  thresholdPercent={thresholdPercent}
                 />
                 <span className="text-lg font-semibold text-[var(--accent-gold)]">
                   {money(entry.amount)}

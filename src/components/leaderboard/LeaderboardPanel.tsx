@@ -4,17 +4,15 @@ import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { useRouter } from "next/navigation";
 import type {
   LeaderboardEntry,
+  LeaderboardMissingMember,
   LeaderboardStats,
   SessionUser,
 } from "@/lib/types";
+import { LEADERBOARD_UPLOAD_CLOSED_MESSAGE } from "@/lib/leaderboard/powerGate";
 import { compressAuctionItemImage } from "@/lib/auction/itemImageClient";
 import { extractDetectedName } from "@/lib/leaderboard/parse";
 import { LEADERBOARD_PROFESSIONS } from "@/lib/leaderboard/profession";
 import type { RatioRect } from "@/lib/leaderboard/regions";
-import {
-  formatThresholdPercentLabel,
-  ratioToPercent,
-} from "@/lib/leaderboard/threshold";
 import {
   prewarmLeaderboardOcr,
   recognizeNameInRect,
@@ -175,8 +173,13 @@ export function LeaderboardPanel({
     count: 0,
     average: 0,
     threshold: 0,
-    thresholdRatio: 0.85,
+    thresholdRatio: 0,
+    filterEnabled: false,
+    uploadEnabled: true,
+    professionThresholds: {},
   });
+  const [missing, setMissing] = useState<LeaderboardMissingMember[]>([]);
+  const [uploadClosedOpen, setUploadClosedOpen] = useState(false);
   const [showUpload, setShowUpload] = useState(false);
   const [helpUpload, setHelpUpload] = useState(false);
   const [helpTarget, setHelpTarget] = useState<{
@@ -234,6 +237,7 @@ export function LeaderboardPanel({
       const data = await res.json();
       if (!alive || !res.ok) return;
       setEntries(data.entries || []);
+      setMissing(data.missing || []);
       setStats(data.stats);
     };
     const timeout = window.setTimeout(() => {
@@ -307,6 +311,18 @@ export function LeaderboardPanel({
     ? roster.filter((item) => item.name.includes(rosterNeedle))
     : roster;
 
+  function clearUploadedImage() {
+    resetPowerState();
+    resetNameState();
+    setImageData(null);
+    setImageSource(null);
+    sourceFileRef.current = null;
+    setDraftRect(null);
+    setShotZoom(false);
+    setError("");
+    setStatus("图片已清除，请重新上传截图");
+  }
+
   function resetUploadDraft() {
     resetPowerState();
     resetNameState();
@@ -328,6 +344,10 @@ export function LeaderboardPanel({
   }
 
   function openUpload(help: boolean) {
+    if (!stats.uploadEnabled) {
+      setUploadClosedOpen(true);
+      return;
+    }
     if (showUpload && helpUpload === help) {
       setShowUpload(false);
       return;
@@ -575,10 +595,14 @@ export function LeaderboardPanel({
       });
       const data = await res.json();
       if (!res.ok) {
+        if (data.error === LEADERBOARD_UPLOAD_CLOSED_MESSAGE) {
+          setUploadClosedOpen(true);
+        }
         setError(data.error || "提交失败");
         return;
       }
       setEntries(data.board.entries);
+      setMissing(data.board.missing || []);
       setStats(data.board.stats);
       setMessage(
         helpUpload && helpTarget
@@ -603,6 +627,7 @@ export function LeaderboardPanel({
       return;
     }
     setEntries(data.board.entries);
+    setMissing(data.board.missing || []);
     setStats(data.board.stats);
     setMessage("已移除自己的记录");
   }
@@ -662,7 +687,11 @@ export function LeaderboardPanel({
   ) {
     return (
       <div className={`lb-podium-slot rank-${rank}`}>
-        <div className="lb-podium-card">
+        <div
+          className={`lb-podium-card ${
+            entry?.belowThreshold ? "is-fail" : ""
+          }`}
+        >
           <RankCircle rank={rank} />
           {entry ? (
             <>
@@ -915,7 +944,10 @@ export function LeaderboardPanel({
                   {examples.power && (
                     <figure>
                       <figcaption className="mb-1 text-base font-semibold text-[#fff6df]">
-                        战力只框数字，点图放大
+                        战力只框数字
+                        <span className="mt-0.5 block text-xs font-medium text-[var(--text-muted)]">
+                          点击放大查看
+                        </span>
                       </figcaption>
                       <button
                         type="button"
@@ -931,7 +963,7 @@ export function LeaderboardPanel({
                         <img
                           src={`/api/leaderboard/examples?kind=power&t=${exampleStamp}`}
                           alt="战力框选示例，点击放大"
-                          className="w-full cursor-zoom-in rounded-xl border border-[#e8a84a]/50 bg-black object-contain"
+                          className="max-h-28 w-full cursor-zoom-in rounded-xl border border-[#e8a84a]/50 bg-black object-contain"
                         />
                       </button>
                     </figure>
@@ -939,7 +971,10 @@ export function LeaderboardPanel({
                   {examples.name && (
                     <figure>
                       <figcaption className="mb-1 text-base font-semibold text-[#fff6df]">
-                        名字只框名字，点图放大
+                        名字只框名字
+                        <span className="mt-0.5 block text-xs font-medium text-[var(--text-muted)]">
+                          点击放大查看
+                        </span>
                       </figcaption>
                       <button
                         type="button"
@@ -955,7 +990,7 @@ export function LeaderboardPanel({
                         <img
                           src={`/api/leaderboard/examples?kind=name&t=${exampleStamp}`}
                           alt="名字框选示例，点击放大"
-                          className="w-full cursor-zoom-in rounded-xl border border-[#e8a84a]/50 bg-black object-contain"
+                          className="max-h-28 w-full cursor-zoom-in rounded-xl border border-[#e8a84a]/50 bg-black object-contain"
                         />
                       </button>
                     </figure>
@@ -965,7 +1000,10 @@ export function LeaderboardPanel({
               {imageData && !powersOk && examples.power && (
                 <figure className="mt-3">
                   <figcaption className="mb-1 text-base font-semibold text-[#fff6df]">
-                    只框战斗力数字，不要带上称号和其他字符。点图放大
+                    只框战斗力数字，不要带上称号和其他字符
+                    <span className="mt-0.5 block text-xs font-medium text-[var(--text-muted)]">
+                      点击放大查看
+                    </span>
                   </figcaption>
                   <button
                     type="button"
@@ -981,7 +1019,7 @@ export function LeaderboardPanel({
                     <img
                       src={`/api/leaderboard/examples?kind=power&t=${exampleStamp}`}
                       alt="战力框选示例，点击放大"
-                      className="max-h-72 w-full cursor-zoom-in rounded-xl border border-[#e8a84a]/50 bg-black object-contain"
+                      className="max-h-28 w-full cursor-zoom-in rounded-xl border border-[#e8a84a]/50 bg-black object-contain"
                     />
                   </button>
                 </figure>
@@ -989,7 +1027,10 @@ export function LeaderboardPanel({
               {imageData && powersOk && previewNameOk !== true && examples.name && (
                 <figure className="mt-3">
                   <figcaption className="mb-1 text-base font-semibold text-[#fff6df]">
-                    只框名字，不要带上称号和其他字符。点图放大
+                    只框名字，不要带上称号和其他字符
+                    <span className="mt-0.5 block text-xs font-medium text-[var(--text-muted)]">
+                      点击放大查看
+                    </span>
                   </figcaption>
                   <button
                     type="button"
@@ -1005,7 +1046,7 @@ export function LeaderboardPanel({
                     <img
                       src={`/api/leaderboard/examples?kind=name&t=${exampleStamp}`}
                       alt="名字框选示例，点击放大"
-                      className="max-h-72 w-full cursor-zoom-in rounded-xl border border-[#e8a84a]/50 bg-black object-contain"
+                      className="max-h-28 w-full cursor-zoom-in rounded-xl border border-[#e8a84a]/50 bg-black object-contain"
                     />
                   </button>
                 </figure>
@@ -1019,14 +1060,15 @@ export function LeaderboardPanel({
               className="mt-3 rounded-xl border border-dashed border-[rgba(255,255,255,0.18)] bg-[#0f1320] px-4 py-4 text-center outline-none focus:border-[rgba(232,168,74,0.5)]"
             >
               {imageData ? (
-                <div className="relative mx-auto inline-block max-w-full">
+                <div className="lb-shot-scroll">
+                <div className="relative mx-auto inline-block">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
                     ref={shotRef}
                     src={imageData}
                     alt="战力截图，先框选战斗力数字，再框选名字"
                     draggable={false}
-                    className={`block max-h-64 max-w-full touch-none rounded-lg object-contain ${
+                    className={`block h-auto w-[min(180vw,760px)] max-w-none touch-none rounded-lg object-contain ${
                       recognizing ? "opacity-70" : "cursor-crosshair"
                     }`}
                     onLoad={() => setShotLayout((n) => n + 1)}
@@ -1053,6 +1095,7 @@ export function LeaderboardPanel({
                       style={boxStyle(shotRef.current, draftRect)}
                     />
                   )}
+                </div>
                 </div>
               ) : (
                 <p className="min-h-[100px] py-8 text-sm text-[var(--text-muted)]">
@@ -1108,6 +1151,16 @@ export function LeaderboardPanel({
                   onChange={onFileChange}
                 />
               </label>
+              {imageData && (
+                <button
+                  type="button"
+                  className="lb-clear-image"
+                  disabled={recognizing}
+                  onClick={clearUploadedImage}
+                >
+                  清除图片
+                </button>
+              )}
               {imageData && (
                 <button
                   type="button"
@@ -1186,19 +1239,29 @@ export function LeaderboardPanel({
         <section className="lb-board">
           <div className="lb-board-head">
             <h2 className="text-lg font-bold">完整排名</h2>
-            <p className="mt-1 text-xs text-[var(--text-muted)]">
+            <p className="mt-1 text-xs leading-relaxed text-[var(--text-muted)]">
+              {stats.filterEnabled
+                ? "已开启职业战力筛选。红框表示未达本职业合格线，拍卖结束不分红。"
+                : "当前未开启战力筛选。"}
+              {" "}
               平均战斗力{" "}
               <span className="text-[var(--accent-gold)]">
                 {stats.average ? formatPower(stats.average) : "-"}
               </span>
-              {" · "}
-              合格战力{" "}
-              <span className="text-[var(--accent-gold)]">
-                {stats.threshold ? formatPower(stats.threshold) : "-"}
-              </span>
-              {" "}
-              (平均的 {formatThresholdPercentLabel(ratioToPercent(stats.thresholdRatio))}%)
             </p>
+            {stats.filterEnabled && (
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {LEADERBOARD_PROFESSIONS.map((profession) => {
+                  const line = stats.professionThresholds?.[profession];
+                  return (
+                    <span key={profession} className="lb-line-chip">
+                      {profession}{" "}
+                      {line ? formatPower(line) : "未设"}
+                    </span>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
           {entries.length === 0 ? (
@@ -1206,13 +1269,13 @@ export function LeaderboardPanel({
               暂无上榜数据
             </p>
           ) : (
-            <ul>
+            <ul className="lb-card-list">
               {entries.map((entry) => (
                 <li
                   key={entry.id}
-                  className={`lb-row ${
+                  className={`lb-card ${
                     member && entry.memberId === member.id ? "me" : ""
-                  }`}
+                  } ${entry.belowThreshold ? "is-fail" : ""}`}
                 >
                   <RankCircle rank={entry.rank} />
                   <div className="min-w-0 flex-1">
@@ -1224,6 +1287,11 @@ export function LeaderboardPanel({
                       {entry.updatedAt}
                       {!entry.hasImage && " · 无截图"}
                     </p>
+                    {entry.belowThreshold && (
+                      <p className="mt-1 text-[11px] font-semibold text-[#ff8d84]">
+                        战力不合格，不分红
+                      </p>
+                    )}
                   </div>
                   <div className="flex items-center gap-2">
                     <p className="lb-power">{formatPower(entry.combatPower)}</p>
@@ -1234,9 +1302,34 @@ export function LeaderboardPanel({
           )}
         </section>
 
+        {stats.filterEnabled && missing.length > 0 && (
+          <section className="lb-board mt-4">
+            <div className="lb-board-head">
+              <h2 className="text-lg font-bold">未上传战力</h2>
+              <p className="mt-1 text-xs text-[var(--text-muted)]">
+                这些人还没有上榜，开启筛选后拍卖结束不分红。
+              </p>
+            </div>
+            <ul className="lb-card-list">
+              {missing.map((person) => (
+                <li key={person.memberId} className="lb-card is-fail">
+                  <div className="min-w-0 flex-1">
+                    <p className="font-semibold text-[var(--accent-crimson)]">
+                      {person.memberName}
+                    </p>
+                    <p className="mt-1 text-[11px] text-[var(--text-muted)]">
+                      未上传战力 · 不分红
+                    </p>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
         <p className="lb-footer">
           共 {stats.count} 人 · 点击有截图的名字可查看大图互相检查
-          {stats.count > 0 && " · 低于合格线的名字标红"}
+          {stats.filterEnabled && " · 红框表示不能参加分红"}
         </p>
       </div>
 
@@ -1341,6 +1434,19 @@ export function LeaderboardPanel({
               onClick={() => setShotZoom(false)}
             >
               关闭
+            </button>
+          </div>
+        )}
+
+        {uploadClosedOpen && (
+          <div className="lb-block-overlay" role="dialog" aria-modal="true" aria-label="禁止上传战力">
+            <p className="lb-block-text">{LEADERBOARD_UPLOAD_CLOSED_MESSAGE}</p>
+            <button
+              type="button"
+              className="lb-block-close"
+              onClick={() => setUploadClosedOpen(false)}
+            >
+              知道了
             </button>
           </div>
         )}

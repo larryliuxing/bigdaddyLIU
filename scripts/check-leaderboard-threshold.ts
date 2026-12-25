@@ -50,29 +50,44 @@ async function main() {
       ocrName: low.name,
     });
 
-    db.setLeaderboardThresholdPercent(85);
     let board = db.getLeaderboardBoard();
-    assert.equal(board.stats.thresholdRatio, 0.85);
+    assert.equal(board.stats.filterEnabled, false);
     assert.equal(
-      board.entries.find((e) => e.memberId === high.id)?.profession,
-      "法师",
+      board.entries.find((e) => e.memberId === low.id)?.belowThreshold,
+      false,
     );
+
+    db.setLeaderboardPowerSettings({
+      filterEnabled: true,
+      uploadEnabled: true,
+      professionThresholds: {
+        单手剑: 8000,
+        大剑: 8000,
+        双刀: 8000,
+        长枪: 8000,
+        弓手: 8000,
+        法师: 8000,
+        魔珠: 8000,
+        刺客: 8000,
+      },
+    });
+    board = db.getLeaderboardBoard();
+    assert.equal(board.stats.filterEnabled, true);
     assert.equal(
-      board.entries.find((e) => e.memberId === low.id)?.profession,
-      null,
+      board.entries.find((e) => e.memberId === high.id)?.belowThreshold,
+      false,
     );
     assert.equal(
       board.entries.find((e) => e.memberId === low.id)?.belowThreshold,
       true,
     );
-
-    db.setLeaderboardThresholdPercent(10);
-    board = db.getLeaderboardBoard();
-    assert.equal(board.stats.thresholdRatio, 0.1);
-    assert.equal(
-      board.entries.find((e) => e.memberId === low.id)?.belowThreshold,
-      false,
-    );
+    assert.equal(db.getLeaderboardUploadEnabled(), true);
+    db.setLeaderboardPowerSettings({
+      filterEnabled: true,
+      uploadEnabled: false,
+      professionThresholds: db.getLeaderboardProfessionThresholds(),
+    });
+    assert.equal(db.getLeaderboardUploadEnabled(), false);
   } finally {
     process.chdir(originalCwd);
     fs.rmSync(tempDir, { recursive: true, force: true });

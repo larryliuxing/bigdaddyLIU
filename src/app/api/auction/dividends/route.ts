@@ -6,6 +6,8 @@ import {
   getLatestSession,
   getSessionById,
   listSessions,
+  refreshDividendPower,
+  setDividendPowerLocked,
   setItemDividendMembers,
   updateSessionTaxRate,
 } from "@/lib/db";
@@ -109,6 +111,33 @@ export async function POST(request: Request) {
       const { report, fundTax, balanceTracked } = calculateDividends(
         session.id,
         taxRate,
+      );
+      return NextResponse.json({
+        report,
+        fundTax,
+        balanceTracked,
+        dividends: report.totals,
+        session,
+        room: buildRoomState(session.id, { lite: true }),
+      });
+    }
+
+    if (action === "lockPower" || action === "unlockPower") {
+      const report = setDividendPowerLocked(
+        session.id,
+        action === "lockPower",
+      );
+      return NextResponse.json({
+        report,
+        dividends: report.totals,
+        session,
+        room: buildRoomState(session.id, { lite: true }),
+      });
+    }
+
+    if (action === "refreshPower") {
+      const { report, fundTax, balanceTracked } = refreshDividendPower(
+        session.id,
       );
       return NextResponse.json({
         report,
