@@ -1,6 +1,40 @@
 "use client";
 
+import type { CSSProperties } from "react";
 import type { DividendReport, Member } from "@/lib/types";
+
+const lockButtonStyle: CSSProperties = {
+  borderRadius: 12,
+  border: "none",
+  padding: "8px 16px",
+  background: "#e8a84a",
+  color: "#2a1c05",
+  fontSize: 14,
+  fontWeight: 700,
+  cursor: "pointer",
+};
+
+const unlockButtonStyle: CSSProperties = {
+  borderRadius: 12,
+  border: "1px solid #f0c35a",
+  padding: "8px 16px",
+  background: "#2a2416",
+  color: "#fff6df",
+  fontSize: 14,
+  fontWeight: 700,
+  cursor: "pointer",
+};
+
+const calculateButtonStyle: CSSProperties = {
+  borderRadius: 12,
+  border: "none",
+  padding: "8px 16px",
+  background: "#e23d4a",
+  color: "#fff",
+  fontSize: 14,
+  fontWeight: 700,
+  cursor: "pointer",
+};
 
 function money(n: number) {
   return `¥${n.toFixed(2)}`;
@@ -114,6 +148,7 @@ export function DividendReportView({
               <button
                 type="button"
                 className="rounded-xl bg-[#e23d4a] px-4 py-2 text-sm font-semibold disabled:opacity-50"
+                style={calculateButtonStyle}
                 disabled={busy || Boolean(report.powerLocked)}
                 onClick={onCalculate}
               >
@@ -137,6 +172,7 @@ export function DividendReportView({
                 <button
                   type="button"
                   className="rounded-xl border border-[#f0c35a] px-4 py-2 text-sm font-semibold text-[#fff6df] disabled:opacity-50"
+                  style={unlockButtonStyle}
                   disabled={busy}
                   onClick={onUnlockPower}
                 >
@@ -147,6 +183,7 @@ export function DividendReportView({
                   <button
                     type="button"
                     className="rounded-xl bg-[#e8a84a] px-4 py-2 text-sm font-semibold text-[#2a1c05] disabled:opacity-50"
+                    style={lockButtonStyle}
                     disabled={busy}
                     onClick={onLockPower}
                   >
@@ -155,6 +192,7 @@ export function DividendReportView({
                   <button
                     type="button"
                     className="rounded-xl border border-[#f0c35a] px-4 py-2 text-sm font-semibold text-[#fff6df] disabled:opacity-50"
+                    style={unlockButtonStyle}
                     disabled={busy}
                     onClick={onRefreshPower}
                   >

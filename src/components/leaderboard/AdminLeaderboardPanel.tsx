@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type CSSProperties } from "react";
 import { compressAuctionItemImage } from "@/lib/auction/itemImageClient";
 import { useRouter } from "next/navigation";
 import type {
@@ -17,6 +17,71 @@ import {
 function formatPower(n: number) {
   return Math.round(n).toLocaleString("en-US");
 }
+
+function switchStyle(on: boolean): CSSProperties {
+  return {
+    position: "relative",
+    flex: "none",
+    width: 64,
+    height: 36,
+    border: 0,
+    borderRadius: 999,
+    background: on ? "#c4b5fd" : "#5c6478",
+    cursor: "pointer",
+    boxShadow: "inset 0 1px 3px rgba(0, 0, 0, 0.35)",
+  };
+}
+
+function switchKnobStyle(on: boolean): CSSProperties {
+  return {
+    position: "absolute",
+    top: 3,
+    left: 3,
+    width: 30,
+    height: 30,
+    borderRadius: 999,
+    background: "#f5c518",
+    boxShadow: "0 2px 6px rgba(0, 0, 0, 0.28)",
+    transform: on ? "translateX(28px)" : "translateX(0)",
+  };
+}
+
+const saveLinesStyle: CSSProperties = {
+  display: "flex",
+  width: "100%",
+  minHeight: 48,
+  alignItems: "center",
+  justifyContent: "center",
+  border: "1px solid #f8e2a8",
+  borderRadius: 14,
+  color: "#2a1c05",
+  fontSize: "1rem",
+  fontWeight: 800,
+  cursor: "pointer",
+  background: "linear-gradient(180deg, #ffe7a8, #e8a84a 58%, #c4892a)",
+};
+
+const ghostButtonStyle: CSSProperties = {
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  width: "fit-content",
+  border: "1px solid rgba(240, 195, 90, 0.55)",
+  background: "linear-gradient(180deg, #2c2618, #17140e)",
+  color: "#fff6df",
+  borderRadius: 12,
+  padding: "8px 14px",
+  minHeight: 40,
+  fontSize: "0.875rem",
+  fontWeight: 700,
+  cursor: "pointer",
+};
+
+const dangerButtonStyle: CSSProperties = {
+  ...ghostButtonStyle,
+  border: "1px solid rgba(255, 90, 78, 0.7)",
+  color: "#ff8d84",
+};
 
 function formatUpdatedAt(raw: string) {
   const iso = /T/.test(raw) ? raw : `${raw.replace(" ", "T")}Z`;
@@ -271,6 +336,7 @@ export function AdminLeaderboardPanel({ adminName }: { adminName: string }) {
             <button
               type="button"
               className="btn-ghost text-sm"
+              style={ghostButtonStyle}
               onClick={() => router.push("/admin")}
             >
               返回后台
@@ -278,6 +344,7 @@ export function AdminLeaderboardPanel({ adminName }: { adminName: string }) {
             <button
               type="button"
               className="btn-ghost text-sm"
+              style={ghostButtonStyle}
               onClick={() => router.push("/leaderboard")}
             >
               查看排行榜
@@ -306,6 +373,7 @@ export function AdminLeaderboardPanel({ adminName }: { adminName: string }) {
               aria-checked={uploadEnabled}
               aria-label="是否开启战力上传"
               className={`lb-switch ${uploadEnabled ? "is-on" : ""}`}
+              style={switchStyle(uploadEnabled)}
               disabled={busy}
               onClick={() => {
                 const next = !uploadEnabled;
@@ -313,7 +381,7 @@ export function AdminLeaderboardPanel({ adminName }: { adminName: string }) {
                 void saveSettings({ uploadEnabled: next });
               }}
             >
-              <span className="lb-switch-knob" />
+              <span className="lb-switch-knob" style={switchKnobStyle(uploadEnabled)} />
             </button>
           </div>
           <p className="mt-3 text-sm font-medium text-[var(--accent-gold)]">
@@ -337,6 +405,7 @@ export function AdminLeaderboardPanel({ adminName }: { adminName: string }) {
               aria-checked={filterEnabled}
               aria-label="是否开启战力筛选"
               className={`lb-switch ${filterEnabled ? "is-on" : ""}`}
+              style={switchStyle(filterEnabled)}
               disabled={busy}
               onClick={() => {
                 const next = !filterEnabled;
@@ -344,7 +413,7 @@ export function AdminLeaderboardPanel({ adminName }: { adminName: string }) {
                 void saveSettings({ filterEnabled: next });
               }}
             >
-              <span className="lb-switch-knob" />
+              <span className="lb-switch-knob" style={switchKnobStyle(filterEnabled)} />
             </button>
           </div>
           <div className="mt-4 grid gap-3 sm:grid-cols-2">
@@ -375,6 +444,7 @@ export function AdminLeaderboardPanel({ adminName }: { adminName: string }) {
           <button
             type="button"
             className="lb-save-lines mt-4"
+            style={saveLinesStyle}
             disabled={busy}
             onClick={() => void saveSettings()}
           >
@@ -418,7 +488,7 @@ export function AdminLeaderboardPanel({ adminName }: { adminName: string }) {
                 ) : (
                   <p className="mt-2 text-xs text-[var(--text-muted)]">还没有上传</p>
                 )}
-                <label className="btn-ghost mt-3 inline-flex cursor-pointer text-sm">
+                <label className="btn-ghost mt-3 inline-flex cursor-pointer text-sm" style={ghostButtonStyle}>
                   {exampleBusy === kind ? "保存中…" : ready ? "更换这张图" : "上传这张图"}
                   <input
                     type="file"
@@ -498,6 +568,7 @@ export function AdminLeaderboardPanel({ adminName }: { adminName: string }) {
                     <button
                       type="button"
                       className="btn-ghost text-sm"
+                      style={ghostButtonStyle}
                       disabled={!entry.hasImage}
                       title={
                         entry.hasImage ? "查看上传截图" : "该成员暂无上传截图"
@@ -509,6 +580,7 @@ export function AdminLeaderboardPanel({ adminName }: { adminName: string }) {
                     <button
                       type="button"
                       className="btn-ghost text-sm text-[var(--accent-crimson)]"
+                      style={dangerButtonStyle}
                       disabled={removingId === entry.memberId}
                       onClick={() => void removeEntry(entry)}
                     >
@@ -545,6 +617,7 @@ export function AdminLeaderboardPanel({ adminName }: { adminName: string }) {
               <button
                 type="button"
                 className="btn-ghost text-sm"
+                style={ghostButtonStyle}
                 onClick={() => setViewer(null)}
               >
                 关闭
