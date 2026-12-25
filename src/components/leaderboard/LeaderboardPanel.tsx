@@ -4,17 +4,15 @@ import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { useRouter } from "next/navigation";
 import type {
   LeaderboardEntry,
+  LeaderboardMissingMember,
   LeaderboardStats,
   SessionUser,
 } from "@/lib/types";
+import { LEADERBOARD_UPLOAD_CLOSED_MESSAGE } from "@/lib/leaderboard/powerGate";
 import { compressAuctionItemImage } from "@/lib/auction/itemImageClient";
 import { extractDetectedName } from "@/lib/leaderboard/parse";
 import { LEADERBOARD_PROFESSIONS } from "@/lib/leaderboard/profession";
 import type { RatioRect } from "@/lib/leaderboard/regions";
-import {
-  formatThresholdPercentLabel,
-  ratioToPercent,
-} from "@/lib/leaderboard/threshold";
 import {
   prewarmLeaderboardOcr,
   recognizeNameInRect,
@@ -72,6 +70,252 @@ const zoomOpenButtonStyle: CSSProperties = {
   marginTop: 12,
 };
 
+const clearImageButtonStyle: CSSProperties = {
+  minHeight: 40,
+  borderRadius: 12,
+  border: "1px solid #f0c35a",
+  padding: "8px 14px",
+  color: "#fff6df",
+  fontSize: "0.9rem",
+  fontWeight: 800,
+  cursor: "pointer",
+  background: "linear-gradient(180deg, #8a6420, #4a3510)",
+  boxShadow: "inset 0 1px 0 rgba(255, 244, 210, 0.35)",
+};
+
+const cardListStyle: CSSProperties = {
+  display: "grid",
+  gap: 10,
+  padding: 12,
+};
+
+function rankCardStyle(fail: boolean, me: boolean): CSSProperties {
+  return {
+    display: "flex",
+    alignItems: "center",
+    gap: 12,
+    padding: "12px 14px",
+    borderRadius: 16,
+    border: fail
+      ? "1px solid #ff5a4e"
+      : me
+        ? "1px solid rgba(232, 168, 74, 0.7)"
+        : "1px solid rgba(232, 168, 74, 0.28)",
+    background: fail
+      ? "linear-gradient(180deg, rgba(92, 28, 32, 0.95), rgba(36, 14, 18, 0.98))"
+      : "linear-gradient(180deg, rgba(42, 50, 74, 0.92), rgba(16, 20, 32, 0.96))",
+    boxShadow: fail
+      ? "0 0 0 1px rgba(255, 90, 78, 0.35)"
+      : "inset 0 1px 0 rgba(255, 255, 255, 0.04)",
+  };
+}
+
+const blockCloseStyle: CSSProperties = {
+  width: "min(100%, 280px)",
+  minHeight: 52,
+  border: "1px solid #f8e2a8",
+  borderRadius: 999,
+  color: "#2a1c05",
+  fontSize: "1.1rem",
+  fontWeight: 800,
+  cursor: "pointer",
+  background: "linear-gradient(180deg, #ffe7a8, #e8a84a 58%, #c4892a)",
+};
+
+const primaryCtaStyle: CSSProperties = {
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "center",
+  width: "100%",
+  minHeight: 52,
+  border: "none",
+  borderRadius: 999,
+  padding: "14px 18px",
+  color: "#2a1c05",
+  fontSize: "1.05rem",
+  fontWeight: 800,
+  letterSpacing: "0.08em",
+  cursor: "pointer",
+  background: "linear-gradient(90deg, #f6e27a, #e8a84a 55%, #f0c35a)",
+  boxShadow: "0 0 28px rgba(232, 168, 74, 0.35)",
+};
+
+const ghostButtonStyle: CSSProperties = {
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  width: "fit-content",
+  border: "1px solid rgba(240, 195, 90, 0.55)",
+  background: "linear-gradient(180deg, #2c2618, #17140e)",
+  color: "#fff6df",
+  borderRadius: 12,
+  padding: "8px 14px",
+  minHeight: 40,
+  fontSize: "0.875rem",
+  fontWeight: 700,
+  cursor: "pointer",
+};
+
+const submitButtonStyle: CSSProperties = {
+  minHeight: 40,
+  border: "1px solid #f8e2a8",
+  borderRadius: 12,
+  padding: "8px 16px",
+  background: "linear-gradient(180deg, #ffe7a8, #e8a84a 58%, #c4892a)",
+  color: "#2a1c05",
+  fontSize: "0.875rem",
+  fontWeight: 800,
+  cursor: "pointer",
+};
+
+const boardStyle: CSSProperties = {
+  marginTop: 22,
+  borderRadius: 18,
+  border: "1px solid rgba(232, 168, 74, 0.22)",
+  background: "rgba(18, 22, 34, 0.96)",
+  overflow: "hidden",
+};
+
+const boardHeadStyle: CSSProperties = {
+  padding: "14px 16px 10px",
+  borderBottom: "1px solid rgba(255, 255, 255, 0.08)",
+};
+
+const lineChipStyle: CSSProperties = {
+  borderRadius: 999,
+  border: "1px solid rgba(232, 168, 74, 0.35)",
+  padding: "2px 8px",
+  color: "#f6edd4",
+  fontSize: 11,
+};
+
+function zoomToolStyle(on: boolean): CSSProperties {
+  return {
+    minHeight: 44,
+    borderRadius: 14,
+    border: on ? "1px solid #f8e2a8" : "1px solid rgba(240, 195, 90, 0.7)",
+    background: on
+      ? "linear-gradient(180deg, #ffe7a8, #e8a84a 58%, #c4892a)"
+      : "#2a2416",
+    color: on ? "#2a1c05" : "#f6edd4",
+    fontSize: "1rem",
+    fontWeight: 800,
+    cursor: "pointer",
+  };
+}
+
+const zoomCloseStyle: CSSProperties = {
+  width: "min(100%, 480px)",
+  height: 72,
+  margin: "0 auto",
+  borderRadius: 22,
+  border: "1px solid #f8e2a8",
+  color: "#2a1c05",
+  fontSize: "1.5rem",
+  fontWeight: 800,
+  letterSpacing: "0.28em",
+  cursor: "pointer",
+  background: "linear-gradient(180deg, #ffe7a8 0%, #f0c15a 42%, #d4922e 100%)",
+  boxShadow:
+    "inset 0 1px 0 rgba(255, 255, 255, 0.72), inset 0 -3px 0 rgba(120, 70, 10, 0.28), 0 10px 24px rgba(0, 0, 0, 0.45)",
+};
+
+const zoomOverlayStyle: CSSProperties = {
+  position: "fixed",
+  inset: 0,
+  zIndex: 60,
+  display: "flex",
+  flexDirection: "column",
+  gap: 10,
+  padding: "14px 12px 16px",
+  background: "rgba(5, 7, 12, 0.96)",
+};
+
+const zoomToolsStyle: CSSProperties = {
+  display: "grid",
+  gridTemplateColumns: "1fr 1fr",
+  gap: 8,
+};
+
+const podiumStyle: CSSProperties = {
+  display: "flex",
+  alignItems: "flex-end",
+  justifyContent: "center",
+  gap: 10,
+  marginTop: 22,
+  minHeight: 220,
+};
+
+function podiumSlotStyle(): CSSProperties {
+  return {
+    flex: 1,
+    maxWidth: 140,
+    display: "flex",
+    flexDirection: "column",
+    alignItems: "center",
+    textAlign: "center",
+  };
+}
+
+function podiumCardStyle(rank: 1 | 2 | 3, fail: boolean): CSSProperties {
+  return {
+    width: "100%",
+    minHeight: rank === 1 ? 168 : rank === 2 ? 140 : 124,
+    borderRadius: "16px 16px 8px 8px",
+    background: fail
+      ? "linear-gradient(180deg, rgba(92, 28, 32, 0.95), rgba(36, 14, 18, 0.98))"
+      : "linear-gradient(180deg, rgba(40, 48, 72, 0.95), rgba(18, 22, 34, 0.98))",
+    border: fail
+      ? "1px solid #ff5a4e"
+      : rank === 1
+        ? "1px solid rgba(232, 168, 74, 0.45)"
+        : "1px solid rgba(255, 255, 255, 0.08)",
+    padding: "12px 8px 14px",
+    position: "relative",
+    boxShadow: fail
+      ? "0 0 0 1px rgba(255, 90, 78, 0.35)"
+      : rank === 1
+        ? "0 8px 28px rgba(232, 168, 74, 0.12)"
+        : "none",
+  };
+}
+
+const blockOverlayStyle: CSSProperties = {
+  position: "fixed",
+  inset: 0,
+  zIndex: 70,
+  display: "flex",
+  flexDirection: "column",
+  alignItems: "center",
+  justifyContent: "center",
+  gap: 18,
+  padding: 24,
+  background: "rgba(5, 7, 12, 0.88)",
+};
+
+function rankBadgeStyle(rank: number): CSSProperties {
+  const palette =
+    rank === 1
+      ? { background: "linear-gradient(145deg, #f5d78e, #c9972e)", color: "#2a1c05" }
+      : rank === 2
+        ? { background: "linear-gradient(145deg, #e5e7eb, #9ca3af)", color: "#1f2937" }
+        : rank === 3
+          ? { background: "linear-gradient(145deg, #f0b089, #b86a3a)", color: "#2a1408" }
+          : { background: "transparent", color: "#9aa3b5" };
+  return {
+    width: 28,
+    height: 28,
+    borderRadius: 999,
+    display: "grid",
+    placeItems: "center",
+    fontSize: "0.85rem",
+    fontWeight: 700,
+    margin: rank <= 3 ? "0 auto 8px" : 0,
+    flex: "none",
+    ...palette,
+  };
+}
+
 function clientToImageRatio(
   img: HTMLImageElement,
   clientX: number,
@@ -119,10 +363,10 @@ function boxStyle(img: HTMLImageElement, rect: RatioRect) {
 }
 
 function RankCircle({ rank }: { rank: number }) {
-  if (rank === 1) return <span className="lb-rank-badge lb-rank-1">1</span>;
-  if (rank === 2) return <span className="lb-rank-badge lb-rank-2">2</span>;
-  if (rank === 3) return <span className="lb-rank-badge lb-rank-3">3</span>;
-  return <span className="lb-rank-n">{rank}</span>;
+  if (rank === 1) return <span className="lb-rank-badge lb-rank-1" style={rankBadgeStyle(1)}>1</span>;
+  if (rank === 2) return <span className="lb-rank-badge lb-rank-2" style={rankBadgeStyle(2)}>2</span>;
+  if (rank === 3) return <span className="lb-rank-badge lb-rank-3" style={rankBadgeStyle(3)}>3</span>;
+  return <span className="lb-rank-n" style={rankBadgeStyle(rank)}>{rank}</span>;
 }
 
 function NameButton({
@@ -175,8 +419,13 @@ export function LeaderboardPanel({
     count: 0,
     average: 0,
     threshold: 0,
-    thresholdRatio: 0.85,
+    thresholdRatio: 0,
+    filterEnabled: false,
+    uploadEnabled: true,
+    professionThresholds: {},
   });
+  const [missing, setMissing] = useState<LeaderboardMissingMember[]>([]);
+  const [uploadClosedOpen, setUploadClosedOpen] = useState(false);
   const [showUpload, setShowUpload] = useState(false);
   const [helpUpload, setHelpUpload] = useState(false);
   const [helpTarget, setHelpTarget] = useState<{
@@ -234,6 +483,7 @@ export function LeaderboardPanel({
       const data = await res.json();
       if (!alive || !res.ok) return;
       setEntries(data.entries || []);
+      setMissing(data.missing || []);
       setStats(data.stats);
     };
     const timeout = window.setTimeout(() => {
@@ -307,6 +557,18 @@ export function LeaderboardPanel({
     ? roster.filter((item) => item.name.includes(rosterNeedle))
     : roster;
 
+  function clearUploadedImage() {
+    resetPowerState();
+    resetNameState();
+    setImageData(null);
+    setImageSource(null);
+    sourceFileRef.current = null;
+    setDraftRect(null);
+    setShotZoom(false);
+    setError("");
+    setStatus("图片已清除，请重新上传截图");
+  }
+
   function resetUploadDraft() {
     resetPowerState();
     resetNameState();
@@ -328,6 +590,10 @@ export function LeaderboardPanel({
   }
 
   function openUpload(help: boolean) {
+    if (!stats.uploadEnabled) {
+      setUploadClosedOpen(true);
+      return;
+    }
     if (showUpload && helpUpload === help) {
       setShowUpload(false);
       return;
@@ -575,10 +841,14 @@ export function LeaderboardPanel({
       });
       const data = await res.json();
       if (!res.ok) {
+        if (data.error === LEADERBOARD_UPLOAD_CLOSED_MESSAGE) {
+          setUploadClosedOpen(true);
+        }
         setError(data.error || "提交失败");
         return;
       }
       setEntries(data.board.entries);
+      setMissing(data.board.missing || []);
       setStats(data.board.stats);
       setMessage(
         helpUpload && helpTarget
@@ -603,6 +873,7 @@ export function LeaderboardPanel({
       return;
     }
     setEntries(data.board.entries);
+    setMissing(data.board.missing || []);
     setStats(data.board.stats);
     setMessage("已移除自己的记录");
   }
@@ -661,8 +932,13 @@ export function LeaderboardPanel({
     rank: 1 | 2 | 3,
   ) {
     return (
-      <div className={`lb-podium-slot rank-${rank}`}>
-        <div className="lb-podium-card">
+      <div className={`lb-podium-slot rank-${rank}`} style={podiumSlotStyle()}>
+        <div
+          className={`lb-podium-card ${
+            entry?.belowThreshold ? "is-fail" : ""
+          }`}
+          style={podiumCardStyle(rank, Boolean(entry?.belowThreshold))}
+        >
           <RankCircle rank={rank} />
           {entry ? (
             <>
@@ -695,6 +971,7 @@ export function LeaderboardPanel({
           <button
             type="button"
             className="btn-ghost rounded-full px-3 text-sm"
+            style={ghostButtonStyle}
             onClick={() => router.push(member ? "/home" : "/admin")}
           >
             返回导航
@@ -706,7 +983,7 @@ export function LeaderboardPanel({
 
         <h1 className="lb-title">战斗力排行榜</h1>
 
-        <section className="lb-podium" aria-label="前三名">
+        <section className="lb-podium" style={podiumStyle} aria-label="前三名">
           {podiumSlot(top2, 2)}
           {podiumSlot(top1, 1)}
           {podiumSlot(top3, 3)}
@@ -718,6 +995,7 @@ export function LeaderboardPanel({
               <button
                 type="button"
                 className="lb-cta"
+                style={primaryCtaStyle}
                 onClick={() => openUpload(false)}
               >
                 我要上榜
@@ -915,7 +1193,10 @@ export function LeaderboardPanel({
                   {examples.power && (
                     <figure>
                       <figcaption className="mb-1 text-base font-semibold text-[#fff6df]">
-                        战力只框数字，点图放大
+                        战力只框数字
+                        <span className="mt-0.5 block text-xs font-medium text-[var(--text-muted)]">
+                          点击放大查看
+                        </span>
                       </figcaption>
                       <button
                         type="button"
@@ -931,7 +1212,7 @@ export function LeaderboardPanel({
                         <img
                           src={`/api/leaderboard/examples?kind=power&t=${exampleStamp}`}
                           alt="战力框选示例，点击放大"
-                          className="w-full cursor-zoom-in rounded-xl border border-[#e8a84a]/50 bg-black object-contain"
+                          className="max-h-28 w-full cursor-zoom-in rounded-xl border border-[#e8a84a]/50 bg-black object-contain"
                         />
                       </button>
                     </figure>
@@ -939,7 +1220,10 @@ export function LeaderboardPanel({
                   {examples.name && (
                     <figure>
                       <figcaption className="mb-1 text-base font-semibold text-[#fff6df]">
-                        名字只框名字，点图放大
+                        名字只框名字
+                        <span className="mt-0.5 block text-xs font-medium text-[var(--text-muted)]">
+                          点击放大查看
+                        </span>
                       </figcaption>
                       <button
                         type="button"
@@ -955,7 +1239,7 @@ export function LeaderboardPanel({
                         <img
                           src={`/api/leaderboard/examples?kind=name&t=${exampleStamp}`}
                           alt="名字框选示例，点击放大"
-                          className="w-full cursor-zoom-in rounded-xl border border-[#e8a84a]/50 bg-black object-contain"
+                          className="max-h-28 w-full cursor-zoom-in rounded-xl border border-[#e8a84a]/50 bg-black object-contain"
                         />
                       </button>
                     </figure>
@@ -965,7 +1249,10 @@ export function LeaderboardPanel({
               {imageData && !powersOk && examples.power && (
                 <figure className="mt-3">
                   <figcaption className="mb-1 text-base font-semibold text-[#fff6df]">
-                    只框战斗力数字，不要带上称号和其他字符。点图放大
+                    只框战斗力数字，不要带上称号和其他字符
+                    <span className="mt-0.5 block text-xs font-medium text-[var(--text-muted)]">
+                      点击放大查看
+                    </span>
                   </figcaption>
                   <button
                     type="button"
@@ -981,7 +1268,7 @@ export function LeaderboardPanel({
                     <img
                       src={`/api/leaderboard/examples?kind=power&t=${exampleStamp}`}
                       alt="战力框选示例，点击放大"
-                      className="max-h-72 w-full cursor-zoom-in rounded-xl border border-[#e8a84a]/50 bg-black object-contain"
+                      className="max-h-28 w-full cursor-zoom-in rounded-xl border border-[#e8a84a]/50 bg-black object-contain"
                     />
                   </button>
                 </figure>
@@ -989,7 +1276,10 @@ export function LeaderboardPanel({
               {imageData && powersOk && previewNameOk !== true && examples.name && (
                 <figure className="mt-3">
                   <figcaption className="mb-1 text-base font-semibold text-[#fff6df]">
-                    只框名字，不要带上称号和其他字符。点图放大
+                    只框名字，不要带上称号和其他字符
+                    <span className="mt-0.5 block text-xs font-medium text-[var(--text-muted)]">
+                      点击放大查看
+                    </span>
                   </figcaption>
                   <button
                     type="button"
@@ -1005,7 +1295,7 @@ export function LeaderboardPanel({
                     <img
                       src={`/api/leaderboard/examples?kind=name&t=${exampleStamp}`}
                       alt="名字框选示例，点击放大"
-                      className="max-h-72 w-full cursor-zoom-in rounded-xl border border-[#e8a84a]/50 bg-black object-contain"
+                      className="max-h-28 w-full cursor-zoom-in rounded-xl border border-[#e8a84a]/50 bg-black object-contain"
                     />
                   </button>
                 </figure>
@@ -1019,14 +1309,15 @@ export function LeaderboardPanel({
               className="mt-3 rounded-xl border border-dashed border-[rgba(255,255,255,0.18)] bg-[#0f1320] px-4 py-4 text-center outline-none focus:border-[rgba(232,168,74,0.5)]"
             >
               {imageData ? (
-                <div className="relative mx-auto inline-block max-w-full">
+                <div className="lb-shot-scroll">
+                <div className="relative mx-auto inline-block">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
                     ref={shotRef}
                     src={imageData}
                     alt="战力截图，先框选战斗力数字，再框选名字"
                     draggable={false}
-                    className={`block max-h-64 max-w-full touch-none rounded-lg object-contain ${
+                    className={`block h-auto w-[min(180vw,760px)] max-w-none touch-none rounded-lg object-contain ${
                       recognizing ? "opacity-70" : "cursor-crosshair"
                     }`}
                     onLoad={() => setShotLayout((n) => n + 1)}
@@ -1053,6 +1344,7 @@ export function LeaderboardPanel({
                       style={boxStyle(shotRef.current, draftRect)}
                     />
                   )}
+                </div>
                 </div>
               ) : (
                 <p className="min-h-[100px] py-8 text-sm text-[var(--text-muted)]">
@@ -1099,7 +1391,7 @@ export function LeaderboardPanel({
             )}
 
             <div className="mt-3 flex flex-wrap items-center gap-2">
-              <label className="btn-ghost cursor-pointer text-sm">
+              <label className="btn-ghost cursor-pointer text-sm" style={ghostButtonStyle}>
                 选择图片
                 <input
                   type="file"
@@ -1111,7 +1403,19 @@ export function LeaderboardPanel({
               {imageData && (
                 <button
                   type="button"
+                  className="lb-clear-image"
+                  style={clearImageButtonStyle}
+                  disabled={recognizing}
+                  onClick={clearUploadedImage}
+                >
+                  清除图片
+                </button>
+              )}
+              {imageData && (
+                <button
+                  type="button"
                   className="btn-ghost text-sm"
+                  style={ghostButtonStyle}
                   disabled={recognizing}
                   onClick={() => {
                     resetPowerState();
@@ -1125,6 +1429,7 @@ export function LeaderboardPanel({
               <button
                 type="button"
                 className="rounded-xl bg-[#e8a84a] px-4 py-2 text-sm font-semibold text-[#2a1c05] disabled:opacity-50"
+                style={submitButtonStyle}
                 disabled={busy || !canSubmit}
                 onClick={submit}
               >
@@ -1134,6 +1439,7 @@ export function LeaderboardPanel({
                 <button
                   type="button"
                   className="btn-ghost text-sm"
+                  style={ghostButtonStyle}
                   onClick={removeSelf}
                 >
                   移除我的记录
@@ -1183,22 +1489,32 @@ export function LeaderboardPanel({
           </p>
         )}
 
-        <section className="lb-board">
-          <div className="lb-board-head">
+        <section className="lb-board" style={boardStyle}>
+          <div className="lb-board-head" style={boardHeadStyle}>
             <h2 className="text-lg font-bold">完整排名</h2>
-            <p className="mt-1 text-xs text-[var(--text-muted)]">
+            <p className="mt-1 text-xs leading-relaxed text-[var(--text-muted)]">
+              {stats.filterEnabled
+                ? "已开启职业战力筛选。红框表示未达本职业合格线，拍卖结束不分红。"
+                : "当前未开启战力筛选。"}
+              {" "}
               平均战斗力{" "}
               <span className="text-[var(--accent-gold)]">
                 {stats.average ? formatPower(stats.average) : "-"}
               </span>
-              {" · "}
-              合格战力{" "}
-              <span className="text-[var(--accent-gold)]">
-                {stats.threshold ? formatPower(stats.threshold) : "-"}
-              </span>
-              {" "}
-              (平均的 {formatThresholdPercentLabel(ratioToPercent(stats.thresholdRatio))}%)
             </p>
+            {stats.filterEnabled && (
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {LEADERBOARD_PROFESSIONS.map((profession) => {
+                  const line = stats.professionThresholds?.[profession];
+                  return (
+                    <span key={profession} className="lb-line-chip" style={lineChipStyle}>
+                      {profession}{" "}
+                      {line ? formatPower(line) : "未设"}
+                    </span>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
           {entries.length === 0 ? (
@@ -1206,13 +1522,17 @@ export function LeaderboardPanel({
               暂无上榜数据
             </p>
           ) : (
-            <ul>
+            <ul className="lb-card-list" style={cardListStyle}>
               {entries.map((entry) => (
                 <li
                   key={entry.id}
-                  className={`lb-row ${
+                  className={`lb-card ${
                     member && entry.memberId === member.id ? "me" : ""
-                  }`}
+                  } ${entry.belowThreshold ? "is-fail" : ""}`}
+                  style={rankCardStyle(
+                    entry.belowThreshold,
+                    Boolean(member && entry.memberId === member.id),
+                  )}
                 >
                   <RankCircle rank={entry.rank} />
                   <div className="min-w-0 flex-1">
@@ -1224,6 +1544,11 @@ export function LeaderboardPanel({
                       {entry.updatedAt}
                       {!entry.hasImage && " · 无截图"}
                     </p>
+                    {entry.belowThreshold && (
+                      <p className="mt-1 text-[11px] font-semibold text-[#ff8d84]">
+                        战力不合格，不分红
+                      </p>
+                    )}
                   </div>
                   <div className="flex items-center gap-2">
                     <p className="lb-power">{formatPower(entry.combatPower)}</p>
@@ -1234,14 +1559,43 @@ export function LeaderboardPanel({
           )}
         </section>
 
+        {stats.filterEnabled && missing.length > 0 && (
+          <section className="lb-board mt-4" style={{ ...boardStyle, marginTop: 16 }}>
+            <div className="lb-board-head" style={boardHeadStyle}>
+              <h2 className="text-lg font-bold">未上传战力</h2>
+              <p className="mt-1 text-xs text-[var(--text-muted)]">
+                这些人还没有上榜，开启筛选后拍卖结束不分红。
+              </p>
+            </div>
+            <ul className="lb-card-list" style={cardListStyle}>
+              {missing.map((person) => (
+                <li
+                  key={person.memberId}
+                  className="lb-card is-fail"
+                  style={rankCardStyle(true, false)}
+                >
+                  <div className="min-w-0 flex-1">
+                    <p className="font-semibold text-[var(--accent-crimson)]">
+                      {person.memberName}
+                    </p>
+                    <p className="mt-1 text-[11px] text-[var(--text-muted)]">
+                      未上传战力 · 不分红
+                    </p>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
         <p className="lb-footer">
           共 {stats.count} 人 · 点击有截图的名字可查看大图互相检查
-          {stats.count > 0 && " · 低于合格线的名字标红"}
+          {stats.filterEnabled && " · 红框表示不能参加分红"}
         </p>
       </div>
 
         {shotZoom && imageData && (
-          <div className="lb-zoom-overlay" role="dialog" aria-modal="true" aria-label="放大图片框选">
+          <div className="lb-zoom-overlay" style={zoomOverlayStyle} role="dialog" aria-modal="true" aria-label="放大图片框选">
             <p className="lb-zoom-step">
               {!powersOk
                 ? "先框战斗力数字"
@@ -1254,10 +1608,11 @@ export function LeaderboardPanel({
                 ? "现在可以拖动画面。移到要框的位置后，点「开始框选」。"
                 : "按住拖出一个框。框完后如需换位置，点「移动画面」。"}
             </p>
-            <div className="lb-zoom-tools">
+            <div className="lb-zoom-tools" style={zoomToolsStyle}>
               <button
                 type="button"
                 className={shotPanMode ? "lb-zoom-tool is-on" : "lb-zoom-tool"}
+                style={zoomToolStyle(shotPanMode)}
                 onClick={() => setShotPanMode(true)}
               >
                 移动画面
@@ -1265,6 +1620,7 @@ export function LeaderboardPanel({
               <button
                 type="button"
                 className={!shotPanMode ? "lb-zoom-tool is-on" : "lb-zoom-tool"}
+                style={zoomToolStyle(!shotPanMode)}
                 onClick={() => setShotPanMode(false)}
               >
                 开始框选
@@ -1272,6 +1628,7 @@ export function LeaderboardPanel({
               <button
                 type="button"
                 className="lb-zoom-tool"
+                style={zoomToolStyle(false)}
                 onClick={() => {
                   setShotZoomLevel((level) => Math.min(3, level + 0.5));
                   setShotLayout((n) => n + 1);
@@ -1282,6 +1639,7 @@ export function LeaderboardPanel({
               <button
                 type="button"
                 className="lb-zoom-tool"
+                style={zoomToolStyle(false)}
                 onClick={() => {
                   setShotZoomLevel((level) => Math.max(1, level - 0.5));
                   setShotLayout((n) => n + 1);
@@ -1338,9 +1696,24 @@ export function LeaderboardPanel({
             <button
               type="button"
               className="lb-zoom-close"
+              style={zoomCloseStyle}
               onClick={() => setShotZoom(false)}
             >
               关闭
+            </button>
+          </div>
+        )}
+
+        {uploadClosedOpen && (
+          <div className="lb-block-overlay" style={blockOverlayStyle} role="dialog" aria-modal="true" aria-label="禁止上传战力">
+            <p className="lb-block-text">{LEADERBOARD_UPLOAD_CLOSED_MESSAGE}</p>
+            <button
+              type="button"
+              className="lb-block-close"
+              style={blockCloseStyle}
+              onClick={() => setUploadClosedOpen(false)}
+            >
+              知道了
             </button>
           </div>
         )}
@@ -1397,6 +1770,7 @@ export function LeaderboardPanel({
               <button
                 type="button"
                 className="btn-ghost text-sm"
+                style={ghostButtonStyle}
                 onClick={() => setViewer(null)}
               >
                 关闭

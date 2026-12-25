@@ -3,9 +3,11 @@ import { getAdminSession, requireMemberSession } from "@/lib/auth";
 import {
   deleteLeaderboardEntry,
   getLeaderboardBoard,
+  getLeaderboardUploadEnabled,
   getMemberById,
   upsertLeaderboardEntry,
 } from "@/lib/db";
+import { LEADERBOARD_UPLOAD_CLOSED_MESSAGE } from "@/lib/leaderboard/powerGate";
 import { parseCombatPowerScreenshot } from "@/lib/leaderboard/parse";
 import { parseLeaderboardProfession } from "@/lib/leaderboard/profession";
 import {
@@ -23,6 +25,12 @@ export async function POST(request: Request) {
   const member = await requireMemberSession();
   if (!member) {
     return NextResponse.json({ error: "请先选择身份登录" }, { status: 401 });
+  }
+  if (!getLeaderboardUploadEnabled()) {
+    return NextResponse.json(
+      { error: LEADERBOARD_UPLOAD_CLOSED_MESSAGE },
+      { status: 403 },
+    );
   }
 
   const parsedBody = await readJsonBodyCapped(request, 1_500_000);

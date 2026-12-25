@@ -1,17 +1,87 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type CSSProperties } from "react";
 import { compressAuctionItemImage } from "@/lib/auction/itemImageClient";
 import { useRouter } from "next/navigation";
-import type { LeaderboardEntry, LeaderboardStats } from "@/lib/types";
+import type {
+  LeaderboardEntry,
+  LeaderboardMissingMember,
+  LeaderboardStats,
+} from "@/lib/types";
+import { LEADERBOARD_PROFESSIONS } from "@/lib/leaderboard/profession";
 import {
-  DEFAULT_LEADERBOARD_THRESHOLD_PERCENT,
-  formatThresholdPercentLabel,
-} from "@/lib/leaderboard/threshold";
+  emptyProfessionThresholds,
+  type ProfessionThresholds,
+} from "@/lib/leaderboard/powerGate";
 
 function formatPower(n: number) {
   return Math.round(n).toLocaleString("en-US");
 }
+
+function switchStyle(on: boolean): CSSProperties {
+  return {
+    position: "relative",
+    flex: "none",
+    width: 64,
+    height: 36,
+    border: 0,
+    borderRadius: 999,
+    background: on ? "#c4b5fd" : "#5c6478",
+    cursor: "pointer",
+    boxShadow: "inset 0 1px 3px rgba(0, 0, 0, 0.35)",
+  };
+}
+
+function switchKnobStyle(on: boolean): CSSProperties {
+  return {
+    position: "absolute",
+    top: 3,
+    left: 3,
+    width: 30,
+    height: 30,
+    borderRadius: 999,
+    background: "#f5c518",
+    boxShadow: "0 2px 6px rgba(0, 0, 0, 0.28)",
+    transform: on ? "translateX(28px)" : "translateX(0)",
+  };
+}
+
+const saveLinesStyle: CSSProperties = {
+  display: "flex",
+  width: "100%",
+  minHeight: 48,
+  alignItems: "center",
+  justifyContent: "center",
+  border: "1px solid #f8e2a8",
+  borderRadius: 14,
+  color: "#2a1c05",
+  fontSize: "1rem",
+  fontWeight: 800,
+  cursor: "pointer",
+  background: "linear-gradient(180deg, #ffe7a8, #e8a84a 58%, #c4892a)",
+};
+
+const ghostButtonStyle: CSSProperties = {
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  width: "fit-content",
+  border: "1px solid rgba(240, 195, 90, 0.55)",
+  background: "linear-gradient(180deg, #2c2618, #17140e)",
+  color: "#fff6df",
+  borderRadius: 12,
+  padding: "8px 14px",
+  minHeight: 40,
+  fontSize: "0.875rem",
+  fontWeight: 700,
+  cursor: "pointer",
+};
+
+const dangerButtonStyle: CSSProperties = {
+  ...ghostButtonStyle,
+  border: "1px solid rgba(255, 90, 78, 0.7)",
+  color: "#ff8d84",
+};
 
 function formatUpdatedAt(raw: string) {
   const iso = /T/.test(raw) ? raw : `${raw.replace(" ", "T")}Z`;
@@ -29,16 +99,21 @@ function formatUpdatedAt(raw: string) {
 
 export function AdminLeaderboardPanel({ adminName }: { adminName: string }) {
   const router = useRouter();
-  const [percent, setPercent] = useState(DEFAULT_LEADERBOARD_THRESHOLD_PERCENT);
+  const [filterEnabled, setFilterEnabled] = useState(false);
+  const [uploadEnabled, setUploadEnabled] = useState(true);
+  const [thresholds, setThresholds] = useState<ProfessionThresholds>(
+    emptyProfessionThresholds(),
+  );
   const [stats, setStats] = useState<LeaderboardStats | null>(null);
   const [entries, setEntries] = useState<LeaderboardEntry[]>([]);
+  const [missing, setMissing] = useState<LeaderboardMissingMember[]>([]);
   const [filter, setFilter] = useState("");
   const [busy, setBusy] = useState(false);
   const [removingId, setRemovingId] = useState<number | null>(null);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [examples, setExamples] = useState({ power: false, name: false });
-  const [exampleStamp, setExampleStamp] = useState(0);
+  const [exampleStamp, setExampleStamp] = useState(1);
   const [exampleBusy, setExampleBusy] = useState<"power" | "name" | null>(null);
   const [viewer, setViewer] = useState<{
     name: string;
@@ -49,9 +124,14 @@ export function AdminLeaderboardPanel({ adminName }: { adminName: string }) {
   } | null>(null);
 
   const applyBoard = useCallback(
-    (board: { entries?: LeaderboardEntry[]; stats?: LeaderboardStats } | null) => {
+    (board: {
+      entries?: LeaderboardEntry[];
+      missing?: LeaderboardMissingMember[];
+      stats?: LeaderboardStats;
+    } | null) => {
       if (!board) return;
       setEntries(board.entries ?? []);
+      setMissing(board.missing ?? []);
       if (board.stats) setStats(board.stats);
     },
     [],
@@ -64,14 +144,20 @@ export function AdminLeaderboardPanel({ adminName }: { adminName: string }) {
       setError(typeof data.error === "string" ? data.error : "加载失败");
       return;
     }
-    setPercent(
-      Number(data.thresholdPercent) || DEFAULT_LEADERBOARD_THRESHOLD_PERCENT,
-    );
+    setFilterEnabled(Boolean(data.filterEnabled));
+    setUploadEnabled(data.uploadEnabled !== false);
+    setThresholds({
+      ...emptyProfessionThresholds(),
+      ...(data.professionThresholds ?? {}),
+    });
     applyBoard(data.board ?? null);
   }, [applyBoard]);
 
   useEffect(() => {
-    void load();
+    const timeout = window.setTimeout(() => {
+      void load();
+    }, 0);
+    return () => window.clearTimeout(timeout);
   }, [load]);
 
   const loadExamples = useCallback(async () => {
@@ -79,11 +165,14 @@ export function AdminLeaderboardPanel({ adminName }: { adminName: string }) {
     const data = await res.json().catch(() => ({}));
     if (!res.ok) return;
     setExamples({ power: Boolean(data.power), name: Boolean(data.name) });
-    setExampleStamp(Date.now());
+    setExampleStamp((n) => n + 1);
   }, []);
 
   useEffect(() => {
-    void loadExamples();
+    const timeout = window.setTimeout(() => {
+      void loadExamples();
+    }, 0);
+    return () => window.clearTimeout(timeout);
   }, [loadExamples]);
 
   async function uploadExample(kind: "power" | "name", file: File | undefined) {
@@ -108,7 +197,7 @@ export function AdminLeaderboardPanel({ adminName }: { adminName: string }) {
         return;
       }
       setExamples({ power: Boolean(data.power), name: Boolean(data.name) });
-      setExampleStamp(Date.now());
+      setExampleStamp((n) => n + 1);
       setMessage(kind === "power" ? "战力示例图已保存" : "名字示例图已保存");
     } catch {
       setError("示例图上传失败");
@@ -117,8 +206,15 @@ export function AdminLeaderboardPanel({ adminName }: { adminName: string }) {
     }
   }
 
-  async function save(e: React.FormEvent) {
-    e.preventDefault();
+  async function saveSettings(next?: {
+    filterEnabled?: boolean;
+    uploadEnabled?: boolean;
+  }) {
+    const payload = {
+      filterEnabled: next?.filterEnabled ?? filterEnabled,
+      uploadEnabled: next?.uploadEnabled ?? uploadEnabled,
+      professionThresholds: thresholds,
+    };
     setBusy(true);
     setError("");
     setMessage("");
@@ -126,18 +222,21 @@ export function AdminLeaderboardPanel({ adminName }: { adminName: string }) {
       const res = await fetch("/api/leaderboard/settings", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ thresholdPercent: percent }),
+        body: JSON.stringify(payload),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setError(typeof data.error === "string" ? data.error : "保存失败");
         return;
       }
-      setPercent(Number(data.thresholdPercent) || percent);
+      setFilterEnabled(Boolean(data.filterEnabled));
+      setUploadEnabled(data.uploadEnabled !== false);
+      setThresholds({
+        ...emptyProfessionThresholds(),
+        ...(data.professionThresholds ?? {}),
+      });
       applyBoard(data.board ?? null);
-      setMessage(
-        `合格线已设为平均战力的 ${formatThresholdPercentLabel(data.thresholdPercent)}%`,
-      );
+      setMessage("排行榜设置已保存");
     } catch {
       setError("网络错误");
     } finally {
@@ -217,11 +316,6 @@ export function AdminLeaderboardPanel({ adminName }: { adminName: string }) {
     }
   }
 
-  const previewLine =
-    stats && stats.count > 0
-      ? Math.round(stats.average * (percent / 100))
-      : null;
-
   const keyword = filter.trim();
   const visible = keyword
     ? entries.filter((entry) => entry.memberName.includes(keyword))
@@ -242,6 +336,7 @@ export function AdminLeaderboardPanel({ adminName }: { adminName: string }) {
             <button
               type="button"
               className="btn-ghost text-sm"
+              style={ghostButtonStyle}
               onClick={() => router.push("/admin")}
             >
               返回后台
@@ -249,6 +344,7 @@ export function AdminLeaderboardPanel({ adminName }: { adminName: string }) {
             <button
               type="button"
               className="btn-ghost text-sm"
+              style={ghostButtonStyle}
               onClick={() => router.push("/leaderboard")}
             >
               查看排行榜
@@ -262,56 +358,104 @@ export function AdminLeaderboardPanel({ adminName }: { adminName: string }) {
         )}
 
         <section className="rounded-2xl border border-[var(--border-soft)] bg-[rgba(18,22,34,0.95)] p-4">
-          <h2 className="text-sm font-medium text-[var(--text-muted)]">
-            合格战力线
-          </h2>
-          <p className="mt-1 text-xs leading-relaxed text-[var(--text-muted)]">
-            低于「全榜平均战斗力 ×
-            该百分比」视为不合格：排行榜名字标红，拍卖分红名单里也会标出。
-          </p>
-          <form
-            onSubmit={save}
-            className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-end"
-          >
-            <label className="block flex-1 space-y-1.5">
-              <span className="text-xs text-[var(--text-muted)]">
-                平均数的百分比（1%–100%）
-              </span>
-              <input
-                className="field"
-                type="number"
-                min={1}
-                max={100}
-                step={0.1}
-                value={percent}
-                onChange={(e) => setPercent(Number(e.target.value))}
-              />
-            </label>
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <h2 className="text-base font-semibold text-[#fff6df]">
+                是否开启战力上传
+              </h2>
+              <p className="mt-1 text-xs leading-relaxed text-[var(--text-muted)]">
+                关闭后，成员点上传会看到禁止提示。拍卖前关掉，避免分红统计后再改战力。
+              </p>
+            </div>
             <button
-              type="submit"
-              className="btn-primary sm:max-w-[140px]"
+              type="button"
+              role="switch"
+              aria-checked={uploadEnabled}
+              aria-label="是否开启战力上传"
+              className={`lb-switch ${uploadEnabled ? "is-on" : ""}`}
+              style={switchStyle(uploadEnabled)}
               disabled={busy}
+              onClick={() => {
+                const next = !uploadEnabled;
+                setUploadEnabled(next);
+                void saveSettings({ uploadEnabled: next });
+              }}
             >
-              {busy ? "保存中…" : "保存"}
+              <span className="lb-switch-knob" style={switchKnobStyle(uploadEnabled)} />
             </button>
-          </form>
+          </div>
+          <p className="mt-3 text-sm font-medium text-[var(--accent-gold)]">
+            {uploadEnabled ? "当前允许上传战力" : "当前禁止上传战力"}
+          </p>
+        </section>
+
+        <section className="mt-4 rounded-2xl border border-[var(--border-soft)] bg-[rgba(18,22,34,0.95)] p-4">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <h2 className="text-base font-semibold text-[#fff6df]">
+                是否开启战力筛选
+              </h2>
+              <p className="mt-1 text-xs leading-relaxed text-[var(--text-muted)]">
+                开启后，达到本职业合格线的人可以分红。低于合格线、以及没上传战力的人，排行榜红框标出，拍卖结束不分红。
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={filterEnabled}
+              aria-label="是否开启战力筛选"
+              className={`lb-switch ${filterEnabled ? "is-on" : ""}`}
+              style={switchStyle(filterEnabled)}
+              disabled={busy}
+              onClick={() => {
+                const next = !filterEnabled;
+                setFilterEnabled(next);
+                void saveSettings({ filterEnabled: next });
+              }}
+            >
+              <span className="lb-switch-knob" style={switchKnobStyle(filterEnabled)} />
+            </button>
+          </div>
+          <div className="mt-4 grid gap-3 sm:grid-cols-2">
+            {LEADERBOARD_PROFESSIONS.map((profession) => (
+              <label key={profession} className="block space-y-1.5">
+                <span className="text-xs text-[var(--text-muted)]">
+                  {profession}合格线
+                </span>
+                <input
+                  className="field"
+                  type="number"
+                  min={1}
+                  max={999999}
+                  inputMode="numeric"
+                  placeholder="填写战力"
+                  value={thresholds[profession] ?? ""}
+                  onChange={(e) => {
+                    const raw = e.target.value;
+                    setThresholds((prev) => ({
+                      ...prev,
+                      [profession]: raw === "" ? null : Number(raw),
+                    }));
+                  }}
+                />
+              </label>
+            ))}
+          </div>
+          <button
+            type="button"
+            className="lb-save-lines mt-4"
+            style={saveLinesStyle}
+            disabled={busy}
+            onClick={() => void saveSettings()}
+          >
+            {busy ? "保存中…" : "保存职业合格线"}
+          </button>
           <p className="mt-3 text-xs text-[var(--text-muted)]">
-            {stats && stats.count > 0 ? (
-              <>
-                当前平均战力{" "}
-                <span className="text-[var(--accent-gold)]">
-                  {formatPower(stats.average)}
-                </span>
-                {" · "}
-                按 {formatThresholdPercentLabel(percent)}% 计算，合格线约{" "}
-                <span className="text-[var(--accent-gold)]">
-                  {previewLine != null ? formatPower(previewLine) : "-"}
-                </span>
-                （低于此值不合格）
-              </>
-            ) : (
-              "排行榜暂无数据时，保存后下次上榜即按新百分比计算。"
-            )}
+            {filterEnabled
+              ? "战力筛选已开启。合格线及以上可以分红。"
+              : "战力筛选已关闭。保存合格线后，再打开筛选才会生效。"}
+            {stats ? ` 当前上榜 ${stats.count} 人` : ""}
+            {missing.length > 0 ? `，未上传 ${missing.length} 人` : ""}
           </p>
         </section>
 
@@ -344,7 +488,7 @@ export function AdminLeaderboardPanel({ adminName }: { adminName: string }) {
                 ) : (
                   <p className="mt-2 text-xs text-[var(--text-muted)]">还没有上传</p>
                 )}
-                <label className="btn-ghost mt-3 inline-flex cursor-pointer text-sm">
+                <label className="btn-ghost mt-3 inline-flex cursor-pointer text-sm" style={ghostButtonStyle}>
                   {exampleBusy === kind ? "保存中…" : ready ? "更换这张图" : "上传这张图"}
                   <input
                     type="file"
@@ -416,7 +560,7 @@ export function AdminLeaderboardPanel({ adminName }: { adminName: string }) {
                       {entry.profession ? ` · ${entry.profession}` : ""}
                       {" · "}
                       {formatUpdatedAt(entry.updatedAt)}
-                      {entry.belowThreshold ? " · 低于合格线" : ""}
+                      {entry.belowThreshold ? " · 战力不合格" : ""}
                       {!entry.hasImage ? " · 无截图" : ""}
                     </p>
                   </div>
@@ -424,6 +568,7 @@ export function AdminLeaderboardPanel({ adminName }: { adminName: string }) {
                     <button
                       type="button"
                       className="btn-ghost text-sm"
+                      style={ghostButtonStyle}
                       disabled={!entry.hasImage}
                       title={
                         entry.hasImage ? "查看上传截图" : "该成员暂无上传截图"
@@ -435,6 +580,7 @@ export function AdminLeaderboardPanel({ adminName }: { adminName: string }) {
                     <button
                       type="button"
                       className="btn-ghost text-sm text-[var(--accent-crimson)]"
+                      style={dangerButtonStyle}
                       disabled={removingId === entry.memberId}
                       onClick={() => void removeEntry(entry)}
                     >
@@ -471,6 +617,7 @@ export function AdminLeaderboardPanel({ adminName }: { adminName: string }) {
               <button
                 type="button"
                 className="btn-ghost text-sm"
+                style={ghostButtonStyle}
                 onClick={() => setViewer(null)}
               >
                 关闭

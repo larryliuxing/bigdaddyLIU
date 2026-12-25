@@ -292,6 +292,10 @@ export interface DividendReport {
   totals: DividendEntry[];
   summary: DividendSummary;
   belowThresholdMemberIds: number[];
+  /** Whether profession combat-power lines currently decide dividend eligibility. */
+  powerFilterEnabled?: boolean;
+  /** Admin locked this session's combat-power eligibility for dividends. */
+  powerLocked?: boolean;
   /** Leaderboard passing line as percent of average combat power. */
   thresholdPercent?: number;
 }
@@ -337,11 +341,19 @@ export interface LeaderboardEntry {
   belowThreshold: boolean;
 }
 
+export interface LeaderboardMissingMember {
+  memberId: number;
+  memberName: string;
+}
+
 export interface LeaderboardStats {
   count: number;
   average: number;
   threshold: number;
   thresholdRatio: number;
+  filterEnabled: boolean;
+  uploadEnabled: boolean;
+  professionThresholds: Record<string, number | null>;
 }
 
 export type BossVoteType = "killed" | "not_spawned";

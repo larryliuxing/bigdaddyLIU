@@ -82,8 +82,14 @@ import {
   DEFAULT_LEADERBOARD_THRESHOLD_PERCENT,
   normalizeLeaderboardThresholdPercent,
   percentToRatio,
-  ratioToPercent,
 } from "./leaderboard/threshold";
+import {
+  emptyProfessionThresholds,
+  meetsProfessionPowerLine,
+  parseProfessionThresholds,
+  professionThresholdsComplete,
+  type ProfessionThresholds,
+} from "./leaderboard/powerGate";
 
 const dataDir = path.join(process.cwd(), "data");
 const dbPath = path.join(dataDir, "guild.db");
@@ -423,6 +429,13 @@ function seedIfEmpty(database: Database.Database) {
       paid INTEGER NOT NULL DEFAULT 0,
       updated_at TEXT NOT NULL DEFAULT (datetime('now')),
       PRIMARY KEY (session_id, winner_key)
+    );
+
+    CREATE TABLE IF NOT EXISTS auction_dividend_power_state (
+      session_id INTEGER PRIMARY KEY,
+      locked INTEGER NOT NULL DEFAULT 0,
+      ineligible_ids TEXT NOT NULL DEFAULT '[]',
+      refreshed_at TEXT
     );
 
     CREATE TABLE IF NOT EXISTS member_balance_payments (
@@ -3937,8 +3950,127 @@ export function maybeAutoProgress(sessionId: number): AuctionSession | null {
 }
 
 export function getBelowThresholdMemberIds(thresholdRatio?: number): number[] {
-  const board = getLeaderboardBoard(thresholdRatio);
-  return board.entries.filter((e) => e.belowThreshold).map((e) => e.memberId);
+  void thresholdRatio;
+  if (!getLeaderboardPowerFilterEnabled()) return [];
+  const board = getLeaderboardBoard();
+  const failed = new Set(
+    board.entries.filter((e) => e.belowThreshold).map((e) => e.memberId),
+  );
+  for (const member of board.missing) failed.add(member.memberId);
+  return [...failed];
+}
+
+function parseIneligibleIds(raw: string | null | undefined): number[] {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return [...new Set(parsed.map(Number).filter((id) => id > 0))];
+  } catch {
+    return [];
+  }
+}
+
+export function getDividendPowerState(sessionId: number): {
+  locked: boolean;
+  ineligibleIds: number[] | null;
+} {
+  const row = ensureDb()
+    .prepare(
+      `SELECT locked, ineligible_ids FROM auction_dividend_power_state WHERE session_id = ?`,
+    )
+    .get(sessionId) as
+    | { locked: number; ineligible_ids: string }
+    | undefined;
+  if (!row) return { locked: false, ineligibleIds: null };
+  return {
+    locked: Number(row.locked) === 1,
+    ineligibleIds: parseIneligibleIds(row.ineligible_ids),
+  };
+}
+
+/** Eligibility used for this session's dividend amounts. Locked or already calculated sessions keep the saved list. */
+export function getSessionDividendIneligibleIds(sessionId: number): number[] {
+  const state = getDividendPowerState(sessionId);
+  if (state.ineligibleIds) return state.ineligibleIds;
+  return getBelowThresholdMemberIds();
+}
+
+function saveDividendPowerSnapshot(
+  sessionId: number,
+  ineligibleIds: number[],
+  locked: boolean,
+) {
+  ensureDb()
+    .prepare(
+      `INSERT INTO auction_dividend_power_state
+         (session_id, locked, ineligible_ids, refreshed_at)
+       VALUES (?, ?, ?, datetime('now'))
+       ON CONFLICT(session_id) DO UPDATE SET
+         locked = excluded.locked,
+         ineligible_ids = excluded.ineligible_ids,
+         refreshed_at = excluded.refreshed_at`,
+    )
+    .run(sessionId, locked ? 1 : 0, JSON.stringify(ineligibleIds));
+}
+
+export function setDividendPowerLocked(
+  sessionId: number,
+  locked: boolean,
+): DividendReport {
+  const session = getSessionById(sessionId);
+  if (!session) throw new Error("场次不存在");
+  if (session.status !== "ended") throw new Error("请先结束拍卖");
+  if (!isDividendsCalculated(sessionId)) {
+    throw new Error("请先计算分红，再锁定");
+  }
+  const current = getSessionDividendIneligibleIds(sessionId);
+  saveDividendPowerSnapshot(sessionId, current, locked);
+  addEvent(
+    sessionId,
+    "dividend",
+    locked
+      ? "已锁定本场分红战力，之后战力变化不影响这次分红"
+      : "已解锁本场分红战力，可刷新后按最新战力重算",
+  );
+  return getDividendReport(sessionId);
+}
+
+export function refreshDividendPower(sessionId: number): {
+  report: DividendReport;
+  fundTax: number | null;
+  balanceTracked: boolean;
+} {
+  const state = getDividendPowerState(sessionId);
+  if (state.locked) {
+    throw new Error("分红已锁定，请先解锁再刷新战力");
+  }
+  return calculateDividends(sessionId);
+}
+
+function dividendSharePlan(
+  memberIds: number[],
+  poolAmount: number,
+  ineligible: Set<number>,
+): Array<{ memberId: number; shareAmount: number }> {
+  const eligible = memberIds.filter((id) => !ineligible.has(id));
+  const shares = new Map<number, number>();
+  if (eligible.length > 0) {
+    const rawShare = poolAmount / eligible.length;
+    let allocated = 0;
+    eligible.forEach((memberId, index) => {
+      const isLast = index === eligible.length - 1;
+      const shareAmount = isLast
+        ? roundMoney(poolAmount - allocated)
+        : roundMoney(rawShare);
+      allocated = roundMoney(allocated + shareAmount);
+      shares.set(memberId, shareAmount);
+    });
+  }
+  return memberIds.map((memberId) => ({
+    memberId,
+    shareAmount: shares.get(memberId) ?? 0,
+  }));
 }
 
 function roundMoney(n: number) {
@@ -4052,7 +4184,7 @@ export function listItemDividendLines(
 
 export function getDividendReport(sessionId: number): DividendReport {
   const session = getSessionById(sessionId);
-  const belowThresholdMemberIds = getBelowThresholdMemberIds();
+  const belowThresholdMemberIds = getSessionDividendIneligibleIds(sessionId);
   const below = new Set(belowThresholdMemberIds);
   const lines = listItemDividendLines(sessionId, below);
   const totals = listDividends(sessionId, below)
@@ -4150,6 +4282,8 @@ export function getDividendReport(sessionId: number): DividendReport {
     totals,
     summary,
     belowThresholdMemberIds,
+    powerFilterEnabled: getLeaderboardPowerFilterEnabled(),
+    powerLocked: getDividendPowerState(sessionId).locked,
     thresholdPercent: getLeaderboardThresholdPercent(),
   };
 }
@@ -4238,6 +4372,9 @@ export function calculateDividends(
   if (session.status !== "ended") {
     throw new Error("请先结束拍卖再计算分红");
   }
+  if (getDividendPowerState(sessionId).locked) {
+    throw new Error("分红已锁定，请先解锁再按最新战力计算");
+  }
 
   const taxRate =
     taxRateOverride != null && Number.isFinite(taxRateOverride)
@@ -4263,6 +4400,8 @@ export function calculateDividends(
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`,
   );
 
+  const ineligibleIds = getBelowThresholdMemberIds();
+  const ineligible = new Set(ineligibleIds);
   const tx = database.transaction(() => {
     for (const item of items) {
       const soldPrice = Number(item.soldPrice) || 0;
@@ -4273,16 +4412,9 @@ export function calculateDividends(
         // Still mark calculated; admin can add members per item afterwards.
         continue;
       }
-      const rawShare = poolAmount / ids.length;
-      let allocated = 0;
-      ids.forEach((memberId, index) => {
-        const member = getMemberById(memberId);
-        if (!member) return;
-        const isLast = index === ids.length - 1;
-        const shareAmount = isLast
-          ? roundMoney(poolAmount - allocated)
-          : roundMoney(rawShare);
-        allocated = roundMoney(allocated + shareAmount);
+      for (const row of dividendSharePlan(ids, poolAmount, ineligible)) {
+        const member = getMemberById(row.memberId);
+        if (!member) continue;
         insertLine.run(
           sessionId,
           item.id,
@@ -4292,14 +4424,15 @@ export function calculateDividends(
           taxRate,
           taxAmount,
           poolAmount,
-          shareAmount,
+          row.shareAmount,
         );
-      });
+      }
     }
   });
   tx();
 
   rebuildSessionDividendTotals(sessionId);
+  saveDividendPowerSnapshot(sessionId, ineligibleIds, false);
   const report = getDividendReport(sessionId);
   const balanceTracked = !sessionExcludedFromBalance(sessionId);
   const fundTax = balanceTracked
@@ -4372,16 +4505,13 @@ export function setItemDividendMembers(
      (session_id, item_id, member_id, member_name, sold_price, tax_rate, tax_amount, pool_amount, share_amount, is_temporary)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`,
   );
-  const rawShare = poolAmount / uniqueIds.length;
-  let allocated = 0;
-  uniqueIds.forEach((memberId, index) => {
-    const member = getMemberById(memberId);
-    if (!member) return;
-    const isLast = index === uniqueIds.length - 1;
-    const shareAmount = isLast
-      ? roundMoney(poolAmount - allocated)
-      : roundMoney(rawShare);
-    allocated = roundMoney(allocated + shareAmount);
+  if (getDividendPowerState(item.sessionId).locked) {
+    throw new Error("分红已锁定，请先解锁再调整名单");
+  }
+  const ineligible = new Set(getSessionDividendIneligibleIds(item.sessionId));
+  for (const row of dividendSharePlan(uniqueIds, poolAmount, ineligible)) {
+    const member = getMemberById(row.memberId);
+    if (!member) continue;
     insertLine.run(
       item.sessionId,
       itemId,
@@ -4391,9 +4521,9 @@ export function setItemDividendMembers(
       taxRate,
       taxAmount,
       poolAmount,
-      shareAmount,
+      row.shareAmount,
     );
-  });
+  }
 
   rebuildSessionDividendTotals(item.sessionId);
   addEvent(
@@ -5204,10 +5334,79 @@ export function deleteGuildFundEntry(
   return getGuildFund();
 }
 
+const LEADERBOARD_POWER_FILTER_KEY = "leaderboard_power_filter_enabled";
+const LEADERBOARD_UPLOAD_ENABLED_KEY = "leaderboard_upload_enabled";
+const LEADERBOARD_PROFESSION_THRESHOLDS_KEY =
+  "leaderboard_profession_thresholds";
+
+function readMeta(key: string): string | null {
+  const row = ensureDb()
+    .prepare(`SELECT value FROM app_meta WHERE key = ?`)
+    .get(key) as { value: string } | undefined;
+  return row?.value ?? null;
+}
+
+function writeMeta(key: string, value: string) {
+  ensureDb()
+    .prepare(
+      `INSERT INTO app_meta (key, value) VALUES (?, ?)
+       ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+    )
+    .run(key, value);
+}
+
+export function getLeaderboardPowerFilterEnabled(): boolean {
+  return readMeta(LEADERBOARD_POWER_FILTER_KEY) === "1";
+}
+
+export function getLeaderboardUploadEnabled(): boolean {
+  const raw = readMeta(LEADERBOARD_UPLOAD_ENABLED_KEY);
+  return raw == null ? true : raw === "1";
+}
+
+export function getLeaderboardProfessionThresholds(): ProfessionThresholds {
+  const raw = readMeta(LEADERBOARD_PROFESSION_THRESHOLDS_KEY);
+  if (!raw) return emptyProfessionThresholds();
+  try {
+    return parseProfessionThresholds(JSON.parse(raw));
+  } catch {
+    return emptyProfessionThresholds();
+  }
+}
+
+export function setLeaderboardPowerSettings(input: {
+  filterEnabled: boolean;
+  uploadEnabled: boolean;
+  professionThresholds: ProfessionThresholds;
+}): {
+  filterEnabled: boolean;
+  uploadEnabled: boolean;
+  professionThresholds: ProfessionThresholds;
+} {
+  const professionThresholds = parseProfessionThresholds(
+    input.professionThresholds,
+  );
+  if (input.filterEnabled && !professionThresholdsComplete(professionThresholds)) {
+    throw new Error("开启战力筛选前，请填好每个职业的战力合格线");
+  }
+  writeMeta(LEADERBOARD_POWER_FILTER_KEY, input.filterEnabled ? "1" : "0");
+  writeMeta(LEADERBOARD_UPLOAD_ENABLED_KEY, input.uploadEnabled ? "1" : "0");
+  writeMeta(
+    LEADERBOARD_PROFESSION_THRESHOLDS_KEY,
+    JSON.stringify(professionThresholds),
+  );
+  return {
+    filterEnabled: input.filterEnabled,
+    uploadEnabled: input.uploadEnabled,
+    professionThresholds,
+  };
+}
+
 export function getLeaderboardBoard(thresholdRatio?: number) {
-  const ratio = Number.isFinite(thresholdRatio)
-    ? percentToRatio(ratioToPercent(Number(thresholdRatio)))
-    : getLeaderboardThresholdRatio();
+  void thresholdRatio;
+  const filterEnabled = getLeaderboardPowerFilterEnabled();
+  const uploadEnabled = getLeaderboardUploadEnabled();
+  const professionThresholds = getLeaderboardProfessionThresholds();
   const rows = ensureDb()
     .prepare(
       `SELECT le.id, le.member_id, COALESCE(m.name, le.member_name) as member_name,
@@ -5235,29 +5434,46 @@ export function getLeaderboardBoard(thresholdRatio?: number) {
     count === 0
       ? 0
       : rows.reduce((sum, row) => sum + row.combat_power, 0) / count;
-  const threshold = average * ratio;
 
-  const entries = rows.map((row, index) => ({
-    id: row.id,
-    memberId: row.member_id,
-    memberName: row.member_name,
-    combatPower: row.combat_power,
-    profession: row.profession ?? null,
-    ocrName: row.ocr_name,
-    hasImage: Boolean(row.has_image),
-    role: (row.member_role || "normal") as MemberRole,
-    updatedAt: row.updated_at,
-    rank: index + 1,
-    belowThreshold: count > 0 ? row.combat_power < threshold : false,
-  }));
+  const entries = rows.map((row, index) => {
+    const profession = row.profession ?? null;
+    const qualified = meetsProfessionPowerLine({
+      filterEnabled,
+      profession,
+      combatPower: row.combat_power,
+      thresholds: professionThresholds,
+    });
+    return {
+      id: row.id,
+      memberId: row.member_id,
+      memberName: row.member_name,
+      combatPower: row.combat_power,
+      profession,
+      ocrName: row.ocr_name,
+      hasImage: Boolean(row.has_image),
+      role: (row.member_role || "normal") as MemberRole,
+      updatedAt: row.updated_at,
+      rank: index + 1,
+      belowThreshold: filterEnabled && !qualified,
+    };
+  });
+
+  const listed = new Set(entries.map((entry) => entry.memberId));
+  const missing = listMembers()
+    .filter((member) => !listed.has(member.id))
+    .map((member) => ({ memberId: member.id, memberName: member.name }));
 
   return {
     entries,
+    missing,
     stats: {
       count,
       average: Math.round(average * 10) / 10,
-      threshold: Math.round(threshold * 10) / 10,
-      thresholdRatio: ratio,
+      threshold: 0,
+      thresholdRatio: 0,
+      filterEnabled,
+      uploadEnabled,
+      professionThresholds,
     },
   };
 }

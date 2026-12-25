@@ -527,6 +527,37 @@ export function AuctionManagePanel({
     }
   }
 
+  async function updateDividendPower(action: "lockPower" | "unlockPower" | "refreshPower") {
+    if (selectedId == null) return;
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const res = await fetch("/api/auction/dividends", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action, sessionId: selectedId }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || "分红战力状态没有改成");
+        return;
+      }
+      applyDividendPayload(data);
+      setMessage(
+        action === "lockPower"
+          ? "已锁定本场分红战力"
+          : action === "unlockPower"
+            ? "已解锁，可以刷新战力后重算分红"
+            : "已按最新战力重新计算分红",
+      );
+    } catch {
+      setError("网络错误");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function setItemDividendMembers(itemId: number, memberIds: number[]) {
     if (selectedId == null) return;
     setBusy(true);
@@ -1676,6 +1707,9 @@ export function AuctionManagePanel({
                   onTaxPercentChange={setTaxPercent}
                   onCalculate={calculateDividends}
                   onSetItemMembers={setItemDividendMembers}
+                  onLockPower={() => void updateDividendPower("lockPower")}
+                  onUnlockPower={() => void updateDividendPower("unlockPower")}
+                  onRefreshPower={() => void updateDividendPower("refreshPower")}
                 />
               </div>
             )}
