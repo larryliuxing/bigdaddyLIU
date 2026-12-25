@@ -7,6 +7,7 @@ import {
   getSessionById,
   listSessionSummaries,
   reauctionSession,
+  setWinnerPaid,
   startAuctionSession,
   updateSessionSchedule,
 } from "@/lib/db";
@@ -196,6 +197,26 @@ export async function POST(request: Request) {
         sessions: listSessionSummaries(),
         room: buildRoomState(result.session.id, { lite: true }),
       });
+    }
+
+    if (action === "winnerPaid") {
+      const sessionId = Number(body?.sessionId);
+      const winnerKey = String(body?.winnerKey ?? "");
+      if (!sessionId || !winnerKey) {
+        return NextResponse.json({ error: "缺少场次或得主" }, { status: 400 });
+      }
+      const paidWinnerKeys = setWinnerPaid(
+        sessionId,
+        winnerKey,
+        Boolean(body?.paid),
+      );
+      if (!paidWinnerKeys) {
+        return NextResponse.json(
+          { error: "只有已结束场次里的得主可以标记已付或未付" },
+          { status: 400 },
+        );
+      }
+      return NextResponse.json({ paidWinnerKeys });
     }
 
     if (action === "delete") {

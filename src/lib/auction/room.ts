@@ -6,6 +6,7 @@ import {
   getPublicAuctionSession,
   getSessionById,
   isDividendsCalculated,
+  listPaidWinnerKeys,
   listBids,
   listDividends,
   listEvents,
@@ -244,5 +245,6 @@ export function buildRoomState(
       session && ended && includeDividendReport
         ? getDividendReport(session.id)
         : null,
+    paidWinnerKeys: session && ended ? listPaidWinnerKeys(session.id) : [],
   };
 }

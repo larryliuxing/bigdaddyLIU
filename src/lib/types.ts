@@ -317,6 +317,8 @@ export interface AuctionRoomState {
   dividends: DividendEntry[];
   dividendsCalculated: boolean;
   dividendReport?: DividendReport | null;
+  /** Winner keys the admin has marked as paid for this ended session. */
+  paidWinnerKeys?: string[];
 }
 
 export interface LeaderboardEntry {

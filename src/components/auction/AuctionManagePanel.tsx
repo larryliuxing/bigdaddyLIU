@@ -123,6 +123,7 @@ export function AuctionManagePanel({
   const [reDuration, setReDuration] = useState(30);
   const [reauctionIds, setReauctionIds] = useState<number[]>([]);
   const [handingId, setHandingId] = useState<number | null>(null);
+  const [payingKey, setPayingKey] = useState<string | null>(null);
 
   const syncEditFields = useCallback((nextRoom: AuctionRoomState | null) => {
     const session = nextRoom?.session;
@@ -552,6 +553,52 @@ export function AuctionManagePanel({
       setError("网络错误");
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function toggleWinnerPaid(winnerKey: string) {
+    if (selectedId == null || payingKey != null) return;
+    const current = room?.paidWinnerKeys ?? [];
+    const nextPaid = !current.includes(winnerKey);
+    setError("");
+    setPayingKey(winnerKey);
+    setRoom((prev) => {
+      if (!prev) return prev;
+      const keys = new Set(prev.paidWinnerKeys ?? []);
+      if (nextPaid) keys.add(winnerKey);
+      else keys.delete(winnerKey);
+      return { ...prev, paidWinnerKeys: [...keys] };
+    });
+    try {
+      const res = await fetch("/api/auction/session", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "winnerPaid",
+          sessionId: selectedId,
+          winnerKey,
+          paid: nextPaid,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || "付款状态没有改成");
+        setRoom((prev) =>
+          prev ? { ...prev, paidWinnerKeys: current } : prev,
+        );
+        return;
+      }
+      const saved = Array.isArray(data.paidWinnerKeys)
+        ? (data.paidWinnerKeys as string[])
+        : null;
+      if (saved) {
+        setRoom((prev) => (prev ? { ...prev, paidWinnerKeys: saved } : prev));
+      }
+    } catch {
+      setError("网络错误");
+      setRoom((prev) => (prev ? { ...prev, paidWinnerKeys: current } : prev));
+    } finally {
+      setPayingKey(null);
     }
   }
 
@@ -1078,6 +1125,35 @@ export function AuctionManagePanel({
                   items={items}
                   title="拍品结果"
                   onOpenItem={(payload) => setViewer(payload)}
+                  winnerExtra={(group) => {
+                    const paid = (room?.paidWinnerKeys ?? []).includes(group.key);
+                    return (
+                      <button
+                        type="button"
+                        aria-pressed={paid}
+                        disabled={payingKey === group.key}
+                        className="rounded-lg px-3 py-1.5 text-xs font-semibold"
+                        style={
+                          paid
+                            ? {
+                                border: "1px solid #e3c56a",
+                                color: "#2a1c08",
+                                background:
+                                  "linear-gradient(180deg, #ffe7a8, #e3c56a 55%, #a8842a)",
+                              }
+                            : {
+                                border: "1px solid #8d6a32",
+                                color: "#f3e2b0",
+                                background:
+                                  "linear-gradient(180deg, #3a3122, #241c12)",
+                              }
+                        }
+                        onClick={() => void toggleWinnerPaid(group.key)}
+                      >
+                        {paid ? "已付" : "未付"}
+                      </button>
+                    );
+                  }}
                   itemExtra={(item) =>
                     item.status === "sold" ? (
                       <button

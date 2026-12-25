@@ -417,6 +417,14 @@ function seedIfEmpty(database: Database.Database) {
       session_id INTEGER PRIMARY KEY
     );
 
+    CREATE TABLE IF NOT EXISTS auction_winner_payments (
+      session_id INTEGER NOT NULL,
+      winner_key TEXT NOT NULL,
+      paid INTEGER NOT NULL DEFAULT 0,
+      updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+      PRIMARY KEY (session_id, winner_key)
+    );
+
     CREATE TABLE IF NOT EXISTS member_balance_payments (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       member_id INTEGER NOT NULL,
@@ -2399,6 +2407,50 @@ export function getItemById(
   return row
     ? toItem(row, { includeImages, winnerName: row.winner_name ?? null })
     : null;
+}
+
+/** Winner keys already marked paid for one ended session. */
+export function listPaidWinnerKeys(sessionId: number): string[] {
+  const rows = ensureDb()
+    .prepare(
+      `SELECT winner_key FROM auction_winner_payments
+       WHERE session_id = ? AND paid = 1`,
+    )
+    .all(sessionId) as Array<{ winner_key: string }>;
+  return rows.map((row) => row.winner_key);
+}
+
+/** Record whether one winner has paid the amount due for a session. */
+export function setWinnerPaid(
+  sessionId: number,
+  winnerKey: string,
+  paid: boolean,
+): string[] | null {
+  const session = getSessionById(sessionId);
+  if (!session || session.status !== "ended") return null;
+  const key = winnerKey.trim();
+  if (!key) return null;
+  const sold = listItems(sessionId, {
+    includeImages: false,
+    includeDividends: false,
+  }).filter((item) => item.status === "sold" && Number(item.soldPrice) > 0);
+  const known = sold.some((item) => {
+    const itemKey =
+      item.winnerMemberId != null && item.winnerMemberId > 0
+        ? `id:${item.winnerMemberId}`
+        : `name:${item.winnerName?.trim() || "unknown"}`;
+    return itemKey === key;
+  });
+  if (!known) return null;
+  ensureDb()
+    .prepare(
+      `INSERT INTO auction_winner_payments (session_id, winner_key, paid, updated_at)
+       VALUES (?, ?, ?, datetime('now'))
+       ON CONFLICT(session_id, winner_key)
+       DO UPDATE SET paid = excluded.paid, updated_at = datetime('now')`,
+    )
+    .run(sessionId, key, paid ? 1 : 0);
+  return listPaidWinnerKeys(sessionId);
 }
 
 /** Toggle whether a sold lot has been handed to its winner. */

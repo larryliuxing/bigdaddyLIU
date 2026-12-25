@@ -23,12 +23,18 @@ export function AuctionResultsByWinner({
   highlightMemberId = null,
   onOpenItem,
   itemExtra,
+  winnerExtra,
 }: {
   items: AuctionItem[];
   title?: string;
   highlightMemberId?: number | null;
   onOpenItem: (payload: AuctionItemViewerPayload) => void;
   itemExtra?: (item: AuctionItem) => ReactNode;
+  winnerExtra?: (group: {
+    key: string;
+    winnerMemberId: number | null;
+    winnerName: string;
+  }) => ReactNode;
 }) {
   const { winners, unsold } = groupAuctionResultsByWinner(items);
 
@@ -76,27 +82,30 @@ export function AuctionResultsByWinner({
                   {group.items.length} 件
                 </p>
               </div>
-              <div className="shrink-0 text-right">
-                {pay.usesBalance ? (
-                  <>
-                    <p className="text-xs text-[var(--text-muted)]">
-                      应付 {formatAuctionYuan(pay.owed)}
-                    </p>
-                    <p className="text-xs text-[var(--text-muted)]">
-                      余额 {formatAuctionYuan(pay.balance)}
-                    </p>
-                    <p className="text-base font-semibold tabular-nums text-[var(--accent-gold)]">
-                      要转 {formatAuctionYuan(pay.transfer)}
-                    </p>
-                  </>
-                ) : (
-                  <>
-                    <p className="text-xs text-[var(--text-muted)]">合计应付</p>
-                    <p className="text-base font-semibold tabular-nums text-[var(--accent-gold)]">
-                      {formatAuctionYuan(group.total)}
-                    </p>
-                  </>
-                )}
+              <div className="flex shrink-0 items-center gap-3">
+                <div className="text-right">
+                  {pay.usesBalance ? (
+                    <>
+                      <p className="text-xs text-[var(--text-muted)]">
+                        应付 {formatAuctionYuan(pay.owed)}
+                      </p>
+                      <p className="text-xs text-[var(--text-muted)]">
+                        余额 {formatAuctionYuan(pay.balance)}
+                      </p>
+                      <p className="text-base font-semibold tabular-nums text-[var(--accent-gold)]">
+                        要转 {formatAuctionYuan(pay.transfer)}
+                      </p>
+                    </>
+                  ) : (
+                    <>
+                      <p className="text-xs text-[var(--text-muted)]">合计应付</p>
+                      <p className="text-base font-semibold tabular-nums text-[var(--accent-gold)]">
+                        {formatAuctionYuan(group.total)}
+                      </p>
+                    </>
+                  )}
+                </div>
+                {winnerExtra?.(group)}
               </div>
             </div>
             <ul className="divide-y divide-[var(--border-soft)]">
