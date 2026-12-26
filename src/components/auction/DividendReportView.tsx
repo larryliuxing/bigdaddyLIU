@@ -2,6 +2,7 @@
 
 import type { CSSProperties } from "react";
 import type { DividendReport, Member } from "@/lib/types";
+import { MAX_AUCTION_TAX_PERCENT } from "@/lib/auction/tax";
 
 const lockButtonStyle: CSSProperties = {
   borderRadius: 12,
@@ -131,13 +132,13 @@ export function DividendReportView({
             <div className="flex flex-wrap items-end gap-2">
               <label className="block space-y-1">
                 <span className="text-xs text-[var(--text-muted)]">
-                  本场税率 %（0–10）
+                  本场税率 %（0–{MAX_AUCTION_TAX_PERCENT}）
                 </span>
                 <input
                   className="field !w-24"
                   type="number"
                   min={0}
-                  max={10}
+                  max={MAX_AUCTION_TAX_PERCENT}
                   step={0.1}
                   value={taxPercent ?? summary.taxRate * 100}
                   onChange={(e) =>

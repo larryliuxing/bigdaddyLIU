@@ -12,14 +12,15 @@ import {
 assert.equal(parseAuctionTaxPercent(0), 0);
 assert.equal(parseAuctionTaxPercent(5), 0.05);
 assert.equal(parseAuctionTaxPercent("10"), 0.1);
+assert.equal(parseAuctionTaxPercent(30), 0.3);
 assert.equal(parseAuctionTaxPercent(-0.1), null);
-assert.equal(parseAuctionTaxPercent(10.1), null);
+assert.equal(parseAuctionTaxPercent(30.1), null);
 assert.equal(parseAuctionTaxPercent("abc"), null);
 
 assert.equal(normalizeAuctionTaxRate(undefined), DEFAULT_AUCTION_TAX_RATE);
 assert.equal(normalizeAuctionTaxRate(0.08), 0.08);
 assert.equal(normalizeAuctionTaxRate(-1), 0);
-assert.equal(normalizeAuctionTaxRate(1), 0.1);
+assert.equal(normalizeAuctionTaxRate(1), 0.3);
 assert.equal(formatAuctionTaxPercent(0.075), 7.5);
 
 async function main() {
@@ -39,9 +40,9 @@ async function main() {
 
     const updated = updateSessionSchedule(created.id, {
       scheduledStart: null,
-      taxRate: 0.1,
+      taxRate: 0.3,
     });
-    assert.equal(updated?.taxRate, 0.1);
+    assert.equal(updated?.taxRate, 0.3);
 
     const reset = updateSessionTaxRate(created.id, 0);
     assert.equal(reset.taxRate, 0);

@@ -28,6 +28,10 @@ import {
 } from "./AddAuctionItemForm";
 import { AUCTION_ALLIANCES, type AuctionAlliance } from "@/lib/auction/alliance";
 import { MAX_AUCTION_DURATION_MINUTES } from "@/lib/auction/duration";
+import {
+  MAX_AUCTION_TAX_PERCENT,
+  auctionTaxRangeLabel,
+} from "@/lib/auction/tax";
 import { isPinkAuction } from "@/lib/auction/pink";
 import { AllianceTag } from "./AllianceTag";
 import { DividendReportView } from "./DividendReportView";
@@ -823,13 +827,13 @@ export function AuctionManagePanel({
                 </label>
                 <label className="block flex-1 space-y-1.5">
                   <span className="text-xs text-[var(--text-muted)]">
-                    本场税率（0%–10%）
+                    本场税率（{auctionTaxRangeLabel()}）
                   </span>
                   <input
                     className="field"
                     type="number"
                     min={0}
-                    max={10}
+                    max={MAX_AUCTION_TAX_PERCENT}
                     step={0.1}
                     value={createTaxPercent}
                     onChange={(e) => setCreateTaxPercent(Number(e.target.value))}
@@ -986,13 +990,13 @@ export function AuctionManagePanel({
                   </label>
                   <label className="block flex-1 space-y-1.5">
                     <span className="text-xs text-[var(--text-muted)]">
-                      本场税率（0%–10%）
+                      本场税率（{auctionTaxRangeLabel()}）
                     </span>
                     <input
                       className="field"
                       type="number"
                       min={0}
-                      max={10}
+                      max={MAX_AUCTION_TAX_PERCENT}
                       step={0.1}
                       value={taxPercent}
                       onChange={(e) => setTaxPercent(Number(e.target.value))}
