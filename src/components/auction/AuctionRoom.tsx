@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import type {
   AuctionItem,
@@ -171,20 +172,94 @@ function pollDelayMs(room: AuctionRoomState | null, offsetMs: number) {
 const DICE_BUTTON: CSSProperties = {
   display: "flex",
   width: "100%",
-  minHeight: 48,
+  minHeight: 34,
   alignItems: "center",
   justifyContent: "center",
-  gap: 8,
-  borderRadius: 12,
+  gap: 4,
+  borderRadius: 10,
   border: "1px solid #c4895a",
   background: "#f4efe4",
   color: "#2a1c12",
-  fontSize: 16,
+  fontSize: 13,
   fontWeight: 800,
   cursor: "pointer",
   position: "relative",
   zIndex: 3,
+  padding: "0 6px",
 };
+
+function LotHelpTip({ text }: { text: string }) {
+  const [tip, setTip] = useState<{ left: number; top: number } | null>(null);
+
+  function show(target: HTMLElement) {
+    const rect = target.getBoundingClientRect();
+    const width = 260;
+    const left = Math.min(
+      Math.max(8, rect.left),
+      Math.max(8, window.innerWidth - width - 8),
+    );
+    setTip({ left, top: rect.bottom + 6 });
+  }
+
+  return (
+    <span
+      className="relative inline-flex"
+      onMouseEnter={(event) => show(event.currentTarget)}
+      onMouseLeave={() => setTip(null)}
+    >
+      <button
+        type="button"
+        aria-label="掷点说明"
+        onFocus={(event) => show(event.currentTarget)}
+        onBlur={() => setTip(null)}
+        onClick={(event) => {
+          if (tip) setTip(null);
+          else show(event.currentTarget);
+        }}
+        style={{
+          width: 18,
+          height: 18,
+          borderRadius: 999,
+          border: "1px solid #e3c56a",
+          background: "#2c220e",
+          color: "#ffe7a8",
+          fontSize: 12,
+          fontWeight: 800,
+          lineHeight: "16px",
+          cursor: "help",
+          padding: 0,
+        }}
+      >
+        ?
+      </button>
+      {tip &&
+        createPortal(
+          <span
+            role="tooltip"
+            style={{
+              position: "fixed",
+              left: tip.left,
+              top: tip.top,
+              zIndex: 120,
+              width: 260,
+              padding: "8px 10px",
+              borderRadius: 10,
+              border: "1px solid #e3c56a",
+              background: "#1a140c",
+              color: "#ffe7a8",
+              fontSize: 12,
+              lineHeight: 1.45,
+              boxShadow: "0 8px 20px rgba(0,0,0,0.45)",
+              pointerEvents: "none",
+            }}
+          >
+            {text}
+          </span>,
+          document.body,
+        )}
+    </span>
+  );
+}
 
 const LOT_PLATE = {
   purple: ["#2c2440", "#16131f"],
@@ -900,63 +975,46 @@ export function AuctionRoom({
                   <button
                     type="button"
                     aria-label={`已掷 ${item.myRollPoints} 点`}
-                    className="mt-3 flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border border-[#c4895a] bg-[#f4efe4] text-[#2a1c12] disabled:opacity-60"
                     style={DICE_BUTTON}
                     disabled
                   >
-                    <span className="text-base font-bold tabular-nums">
-                      已掷 {item.myRollPoints} 点
-                    </span>
+                    <span className="tabular-nums">已掷 {item.myRollPoints}</span>
                   </button>
                 ) : rollAskId === item.id ? (
-                  <div
-                    className="mt-3 space-y-2 rounded-xl border border-[#c4895a] bg-[#f4efe4] p-3 text-[#2a1c12]"
-                    style={{ position: "relative", zIndex: 2 }}
-                  >
-                    <p className="text-sm font-semibold">
-                      每人只能掷一次，掷出后不能重来。确认现在掷点？
-                    </p>
-                    <div className="flex gap-2">
-                      <button
-                        type="button"
-                        className="flex min-h-12 flex-1 items-center justify-center rounded-xl"
-                        style={{
-                          ...DICE_BUTTON,
-                          width: "auto",
-                          background: "#2a1c12",
-                          color: "#f4efe4",
-                          border: "1px solid #2a1c12",
-                        }}
-                        disabled={pinkBusy === item.id}
-                        onClick={() => {
-                          setRollAskId(null);
-                          void rollPink(item.id);
-                        }}
-                      >
-                        {pinkBusy === item.id ? "掷点中…" : "确认掷点"}
-                      </button>
-                      <button
-                        type="button"
-                        className="flex min-h-12 flex-1 items-center justify-center rounded-xl"
-                        style={{
-                          ...DICE_BUTTON,
-                          width: "auto",
-                          background: "#fff",
-                          color: "#2a1c12",
-                        }}
-                        disabled={pinkBusy === item.id}
-                        onClick={() => setRollAskId(null)}
-                      >
-                        取消
-                      </button>
-                    </div>
+                  <div className="flex gap-1" style={{ position: "relative", zIndex: 2 }}>
+                    <button
+                      type="button"
+                      style={{
+                        ...DICE_BUTTON,
+                        background: "#2a1c12",
+                        color: "#f4efe4",
+                        border: "1px solid #2a1c12",
+                      }}
+                      disabled={pinkBusy === item.id}
+                      onClick={() => {
+                        setRollAskId(null);
+                        void rollPink(item.id);
+                      }}
+                    >
+                      {pinkBusy === item.id ? "…" : "确认"}
+                    </button>
+                    <button
+                      type="button"
+                      style={{
+                        ...DICE_BUTTON,
+                        background: "#fff",
+                        color: "#2a1c12",
+                      }}
+                      disabled={pinkBusy === item.id}
+                      onClick={() => setRollAskId(null)}
+                    >
+                      取消
+                    </button>
                   </div>
                 ) : (
                   <button
                     type="button"
                     aria-label="掷点"
-                    title="掷 1–100 点"
-                    className="mt-3 flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border border-[#c4895a] bg-[#f4efe4] text-[#2a1c12] disabled:opacity-60"
                     style={DICE_BUTTON}
                     disabled={pinkBusy === item.id}
                     onClick={() => {
@@ -967,8 +1025,8 @@ export function AuctionRoom({
                       setRollAskId(item.id);
                     }}
                   >
-                    <DiceIcon />
-                    <span>{pinkBusy === item.id ? "掷点中…" : "掷点"}</span>
+                    <DiceIcon className="h-4 w-4" />
+                    <span>{pinkBusy === item.id ? "掷点中" : "掷点"}</span>
                   </button>
                 )
               ) : null;
@@ -981,6 +1039,7 @@ export function AuctionRoom({
                 >
                   <div className="auction-lot-body flex flex-col gap-2">
                     <div className="flex gap-2">
+                    <div className="flex w-[132px] shrink-0 flex-col gap-1.5">
                     <AuctionItemThumb
                       itemId={item.id}
                       imageData={item.imageData}
@@ -1000,6 +1059,8 @@ export function AuctionRoom({
                         })
                       }
                     />
+                    {diceButton}
+                    </div>
                     <div className="min-w-0 flex-1">
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0 flex-1">
@@ -1243,27 +1304,19 @@ export function AuctionRoom({
                         </div>
                       )}
                       {capRoll && (
-                        <div className="mt-2 space-y-1">
-                          <p className="text-sm text-[var(--accent-gold)]">
-                            已到限价 ¥{item.priceCap}，再出价会失败。点骰子掷 1–100 点，每人一次，跟这件的拍卖时间走。最后一分钟有新掷点再加 60 秒。先掷到 100 点按限价获得。
-                            {item.remainingSeconds != null
-                              ? ` · 剩余 ${formatCountdown(item.remainingSeconds)}`
-                              : ""}
-                          </p>
-                          <p className="text-sm">
-                            当前最高{" "}
+                        <div className="mt-2 flex items-center gap-1.5 text-xs" style={LOT_COPY}>
+                          <span>
+                            最高{" "}
                             {item.highRollPoints != null
                               ? `${item.highRollPoints} 点`
-                              : "还没有"}
+                              : "暂无"}
                             {item.myRollPoints != null
-                              ? ` · 我的点数 ${item.myRollPoints}`
+                              ? ` · 我 ${item.myRollPoints}`
                               : ""}
-                            {item.myRollPoints != null &&
-                            item.highRollPoints === item.myRollPoints
-                              ? "。你的点数就是当前最高，同分先掷的人优先。"
-                              : ""}
-                          </p>
-                          {diceButton}
+                          </span>
+                          <LotHelpTip
+                            text={`已到限价 ¥${item.priceCap}，不能再出价。掷 1–100 点，每人一次，跟这件的拍卖时间走。最后一分钟有新掷点再加 60 秒。先掷到 100 点按限价获得。同分时先掷的人优先。`}
+                          />
                         </div>
                       )}
                       {item.status === "rolling" &&
