@@ -24,7 +24,13 @@ import {
   type AuctionItemViewerPayload,
 } from "./AuctionItemImage";
 import { ItemPriceStatsLine } from "./ItemPriceStatsLine";
-import { ITEM_LAST_MINUTE_MS } from "@/lib/auction/itemClock";
+import {
+  ITEM_LAST_MINUTE_MS,
+  itemClockIso,
+  parseEndMs,
+  remainingSeconds as remainingFromEndMs,
+  roomRemainingFromItems,
+} from "@/lib/auction/itemClock";
 import { anonymousBidderLabel } from "@/lib/auction/bidderPrivacy";
 import { isPinkAuction } from "@/lib/auction/pink";
 import {
@@ -113,6 +119,55 @@ const BID_BUTTON: CSSProperties = {
   cursor: "pointer",
 };
 
+function reclockRoom(room: AuctionRoomState, nowMs: number): AuctionRoomState {
+  const tickItem = (item: AuctionItem) => ({
+    ...item,
+    remainingSeconds: remainingFromEndMs(
+      parseEndMs(itemClockIso(item, room.session?.endsAt)),
+      nowMs,
+    ),
+  });
+  const items = room.items.map(tickItem);
+  const activeItems = room.activeItems.map(tickItem);
+  let remainingSeconds = room.remainingSeconds;
+  let remainingLabel = room.remainingLabel;
+  if (room.session?.status === "live") {
+    const clock = roomRemainingFromItems(items, room.session.endsAt, nowMs);
+    remainingSeconds = clock.remainingSeconds;
+    remainingLabel = clock.remainingLabel;
+  } else if (room.session?.status === "scheduled" && room.session.scheduledStart) {
+    remainingLabel = "距开始";
+    remainingSeconds = Math.max(
+      0,
+      Math.floor(
+        (Date.parse(room.session.scheduledStart) - nowMs) / 1000,
+      ),
+    );
+  }
+  return {
+    ...room,
+    items,
+    activeItems,
+    activeItem: room.activeItem ? tickItem(room.activeItem) : null,
+    remainingSeconds,
+    remainingLabel,
+  };
+}
+
+function pollDelayMs(room: AuctionRoomState | null, offsetMs: number) {
+  if (room?.session?.status !== "live") return 2500;
+  const nowMs = Date.now() + offsetMs;
+  let nearest = Number.POSITIVE_INFINITY;
+  for (const item of room.activeItems ?? []) {
+    const endMs = parseEndMs(itemClockIso(item, room.session.endsAt));
+    if (endMs == null) continue;
+    nearest = Math.min(nearest, Math.max(0, (endMs - nowMs) / 1000));
+  }
+  if (nearest <= 30) return 1000;
+  if (nearest <= 60) return 1500;
+  return 2500;
+}
+
 const DICE_BUTTON: CSSProperties = {
   display: "flex",
   width: "100%",
@@ -195,6 +250,10 @@ export function AuctionRoom({
   >({});
   const [biddingId, setBiddingId] = useState<number | null>(null);
   const [pinkBusy, setPinkBusy] = useState<number | null>(null);
+  const [rollAskId, setRollAskId] = useState<number | null>(null);
+  const clockOffsetRef = useRef(0);
+  const roomRef = useRef<AuctionRoomState | null>(initialRoom);
+  const lastBidAtRef = useRef(0);
   const [viewer, setViewer] = useState<AuctionItemViewerPayload | null>(null);
   const [hallFilter, setHallFilter] = useState<AuctionHallFilter>("all");
   const [openDividends, setOpenDividends] = useState<number[]>([]);
@@ -322,9 +381,18 @@ export function AuctionRoom({
         .map((item: AuctionItem) => item.id)
         .join(",");
       staticSessionStatusRef.current = data.room?.session?.status ?? null;
-      setRoom(data.room);
-      setRemaining(data.room.remainingSeconds);
-      return data.room as AuctionRoomState;
+      const serverMs = Date.parse(data.room?.serverNow ?? "");
+      if (Number.isFinite(serverMs)) {
+        clockOffsetRef.current = serverMs - Date.now();
+      }
+      const clocked = reclockRoom(
+        data.room as AuctionRoomState,
+        Date.now() + clockOffsetRef.current,
+      );
+      roomRef.current = clocked;
+      setRoom(clocked);
+      setRemaining(clocked.remainingSeconds);
+      return clocked;
     };
 
     const tick = async () => {
@@ -345,8 +413,25 @@ export function AuctionRoom({
         return;
       }
       liveRef.current = data.room?.session?.status === "live";
-      setRoom((prev) => mergeAuctionRoom(prev, data.room));
-      setRemaining(data.room.remainingSeconds);
+      const serverMs = Date.parse(data.room?.serverNow ?? "");
+      if (Number.isFinite(serverMs)) {
+        clockOffsetRef.current = serverMs - Date.now();
+      }
+      setRoom((prev) => {
+        const merged = mergeAuctionRoom(prev, data.room);
+        const clocked = reclockRoom(
+          merged,
+          Date.now() + clockOffsetRef.current,
+        );
+        roomRef.current = clocked;
+        return clocked;
+      });
+      setRemaining(
+        reclockRoom(
+          data.room as AuctionRoomState,
+          Date.now() + clockOffsetRef.current,
+        ).remainingSeconds,
+      );
     };
 
     const schedule = () => {
@@ -354,7 +439,7 @@ export function AuctionRoom({
         void tick().finally(() => {
           if (alive) schedule();
         });
-      }, liveRef.current ? 800 : 2500);
+      }, pollDelayMs(roomRef.current, clockOffsetRef.current));
     };
 
     void bootstrap().finally(() => {
@@ -371,23 +456,12 @@ export function AuctionRoom({
     const liveRoom = remainingActive || room?.session?.status === "live";
     if (!liveRoom) return;
     const timer = window.setInterval(() => {
-      setRemaining((prev) => (prev == null ? prev : Math.max(0, prev - 1)));
-      setRoom((prev) => {
-        if (!prev) return prev;
-        const tickItem = (item: AuctionItem) =>
-          item.remainingSeconds == null
-            ? item
-            : {
-                ...item,
-                remainingSeconds: Math.max(0, item.remainingSeconds - 1),
-              };
-        return {
-          ...prev,
-          items: prev.items.map(tickItem),
-          activeItems: prev.activeItems.map(tickItem),
-          activeItem: prev.activeItem ? tickItem(prev.activeItem) : null,
-        };
-      });
+      const prev = roomRef.current;
+      if (!prev) return;
+      const clocked = reclockRoom(prev, Date.now() + clockOffsetRef.current);
+      roomRef.current = clocked;
+      setRoom(clocked);
+      setRemaining(clocked.remainingSeconds);
     }, 1000);
     return () => window.clearInterval(timer);
   }, [remainingActive, room?.session?.status]);
@@ -431,6 +505,11 @@ export function AuctionRoom({
   }
 
   async function placeBid(itemId: number) {
+    if (Date.now() - lastBidAtRef.current < 1000) {
+      setError("出价太快，请稍后再试");
+      return;
+    }
+    lastBidAtRef.current = Date.now();
     setError("");
     setBiddingId(itemId);
     const target =
@@ -503,19 +582,54 @@ export function AuctionRoom({
       const data = await res.json();
       if (!res.ok) {
         setError(data.error || "出价失败");
-        // Refresh authoritative state after rejected optimistic update
+        if (data.room) {
+          const serverMs = Date.parse(data.room.serverNow ?? "");
+          if (Number.isFinite(serverMs)) {
+            clockOffsetRef.current = serverMs - Date.now();
+          }
+          setRoom((prev) => {
+            const clocked = reclockRoom(
+              mergeAuctionRoom(prev, data.room),
+              Date.now() + clockOffsetRef.current,
+            );
+            roomRef.current = clocked;
+            return clocked;
+          });
+          setRemaining(data.room.remainingSeconds);
+          return;
+        }
         const refresh = await fetch(
           "/api/auction/session?sessions=0&lite=1",
         );
         const refreshData = await refresh.json();
         if (refresh.ok) {
-          setRoom((prev) => mergeAuctionRoom(prev, refreshData.room));
+          setRoom((prev) => {
+            const clocked = reclockRoom(
+              mergeAuctionRoom(prev, refreshData.room),
+              Date.now() + clockOffsetRef.current,
+            );
+            roomRef.current = clocked;
+            return clocked;
+          });
           setRemaining(refreshData.room.remainingSeconds);
         }
         return;
       }
-      setRoom((prev) => mergeAuctionRoom(prev, data.room));
-      setRemaining(data.room.remainingSeconds);
+      {
+        const serverMs = Date.parse(data.room?.serverNow ?? "");
+        if (Number.isFinite(serverMs)) {
+          clockOffsetRef.current = serverMs - Date.now();
+        }
+        setRoom((prev) => {
+          const clocked = reclockRoom(
+            mergeAuctionRoom(prev, data.room),
+            Date.now() + clockOffsetRef.current,
+          );
+          roomRef.current = clocked;
+          return clocked;
+        });
+        setRemaining(data.room.remainingSeconds);
+      }
       setToast(
         data.bid?.amount != null ? `你出价 ¥${data.bid.amount}` : "出价成功",
       );
@@ -539,7 +653,14 @@ export function AuctionRoom({
         setError(data.error || "投票失败");
         return;
       }
-      setRoom((prev) => mergeAuctionRoom(prev, data.room));
+      setRoom((prev) => {
+        const clocked = reclockRoom(
+          mergeAuctionRoom(prev, data.room),
+          Date.now() + clockOffsetRef.current,
+        );
+        roomRef.current = clocked;
+        return clocked;
+      });
       setToast("已投票（匿名）");
       window.setTimeout(() => setToast(""), 1600);
     } finally {
@@ -561,7 +682,14 @@ export function AuctionRoom({
         setError(data.error || "掷点失败");
         return;
       }
-      setRoom((prev) => mergeAuctionRoom(prev, data.room));
+      setRoom((prev) => {
+        const clocked = reclockRoom(
+          mergeAuctionRoom(prev, data.room),
+          Date.now() + clockOffsetRef.current,
+        );
+        roomRef.current = clocked;
+        return clocked;
+      });
       setToast(`掷出 ${data.points} 点`);
       window.setTimeout(() => setToast(""), 1800);
     } finally {
@@ -631,7 +759,15 @@ export function AuctionRoom({
               <DanmakuToggle className="btn-ghost px-2.5 py-1 text-xs" />
             </div>
           </div>
-          <ul className="max-h-14 space-y-1 overflow-y-auto overscroll-contain pr-1 text-sm text-[var(--text-muted)]">
+          <ul
+            className="auction-event-feed space-y-1 text-sm text-[var(--text-muted)]"
+            style={{
+              maxHeight: 116,
+              overflowY: "auto",
+              overscrollBehavior: "contain",
+              paddingRight: 4,
+            }}
+          >
             {(room?.recentEvents ?? []).length === 0 && <li>暂无动态</li>}
             {(room?.recentEvents ?? []).map((ev) => (
               <li
@@ -760,43 +896,81 @@ export function AuctionRoom({
                 item.priceCap != null &&
                 !isPinkAuction(item.quality);
               const diceButton = capRoll ? (
-                <button
-                  type="button"
-                  aria-label={
-                    item.myRollPoints != null
-                      ? `已掷 ${item.myRollPoints} 点`
-                      : "掷点"
-                  }
-                  title={
-                    item.myRollPoints != null
-                      ? `你掷出 ${item.myRollPoints} 点`
-                      : "掷 1–100 点"
-                  }
-                  className="mt-3 flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border border-[#c4895a] bg-[#f4efe4] text-[#2a1c12] disabled:opacity-60"
-                  style={DICE_BUTTON}
-                  disabled={
-                    pinkBusy === item.id || item.myRollPoints != null
-                  }
-                  onClick={() => {
-                    if (!member) {
-                      setError("登录后可以掷点");
-                      return;
-                    }
-                    if (item.myRollPoints != null) return;
-                    void rollPink(item.id);
-                  }}
-                >
-                  {item.myRollPoints != null ? (
+                item.myRollPoints != null ? (
+                  <button
+                    type="button"
+                    aria-label={`已掷 ${item.myRollPoints} 点`}
+                    className="mt-3 flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border border-[#c4895a] bg-[#f4efe4] text-[#2a1c12] disabled:opacity-60"
+                    style={DICE_BUTTON}
+                    disabled
+                  >
                     <span className="text-base font-bold tabular-nums">
                       已掷 {item.myRollPoints} 点
                     </span>
-                  ) : (
-                    <>
-                      <DiceIcon />
-                      <span>{pinkBusy === item.id ? "掷点中…" : "掷点"}</span>
-                    </>
-                  )}
-                </button>
+                  </button>
+                ) : rollAskId === item.id ? (
+                  <div
+                    className="mt-3 space-y-2 rounded-xl border border-[#c4895a] bg-[#f4efe4] p-3 text-[#2a1c12]"
+                    style={{ position: "relative", zIndex: 2 }}
+                  >
+                    <p className="text-sm font-semibold">
+                      每人只能掷一次，掷出后不能重来。确认现在掷点？
+                    </p>
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        className="flex min-h-12 flex-1 items-center justify-center rounded-xl"
+                        style={{
+                          ...DICE_BUTTON,
+                          width: "auto",
+                          background: "#2a1c12",
+                          color: "#f4efe4",
+                          border: "1px solid #2a1c12",
+                        }}
+                        disabled={pinkBusy === item.id}
+                        onClick={() => {
+                          setRollAskId(null);
+                          void rollPink(item.id);
+                        }}
+                      >
+                        {pinkBusy === item.id ? "掷点中…" : "确认掷点"}
+                      </button>
+                      <button
+                        type="button"
+                        className="flex min-h-12 flex-1 items-center justify-center rounded-xl"
+                        style={{
+                          ...DICE_BUTTON,
+                          width: "auto",
+                          background: "#fff",
+                          color: "#2a1c12",
+                        }}
+                        disabled={pinkBusy === item.id}
+                        onClick={() => setRollAskId(null)}
+                      >
+                        取消
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    aria-label="掷点"
+                    title="掷 1–100 点"
+                    className="mt-3 flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border border-[#c4895a] bg-[#f4efe4] text-[#2a1c12] disabled:opacity-60"
+                    style={DICE_BUTTON}
+                    disabled={pinkBusy === item.id}
+                    onClick={() => {
+                      if (!member) {
+                        setError("登录后可以掷点");
+                        return;
+                      }
+                      setRollAskId(item.id);
+                    }}
+                  >
+                    <DiceIcon />
+                    <span>{pinkBusy === item.id ? "掷点中…" : "掷点"}</span>
+                  </button>
+                )
               ) : null;
               return (
                 <article
@@ -1113,15 +1287,50 @@ export function AuctionRoom({
                           {member &&
                           item.tiedMemberIds?.includes(member.id) &&
                           item.myRollPoints == null ? (
-                            <button
-                              type="button"
-                              className="rounded-xl bg-[#e23d4a] px-5 py-3 text-sm font-semibold disabled:opacity-50"
-                              style={BID_BUTTON}
-                              disabled={pinkBusy === item.id}
-                              onClick={() => void rollPink(item.id)}
-                            >
-                              {pinkBusy === item.id ? "掷点中…" : "掷点"}
-                            </button>
+                            rollAskId === item.id ? (
+                              <div className="space-y-2 rounded-xl border border-[#ffb4ba] bg-[#2a1216] p-3">
+                                <p className="text-sm font-semibold">
+                                  每人只能掷一次，掷出后不能重来。确认现在掷点？
+                                </p>
+                                <div className="flex gap-2">
+                                  <button
+                                    type="button"
+                                    className="rounded-xl bg-[#e23d4a] px-5 py-3 text-sm font-semibold disabled:opacity-50"
+                                    style={BID_BUTTON}
+                                    disabled={pinkBusy === item.id}
+                                    onClick={() => {
+                                      setRollAskId(null);
+                                      void rollPink(item.id);
+                                    }}
+                                  >
+                                    {pinkBusy === item.id ? "掷点中…" : "确认掷点"}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="rounded-xl px-5 py-3 text-sm font-semibold"
+                                    style={{
+                                      ...BID_BUTTON,
+                                      background: "#232a3a",
+                                      border: "1px solid #9aa3b5",
+                                    }}
+                                    disabled={pinkBusy === item.id}
+                                    onClick={() => setRollAskId(null)}
+                                  >
+                                    取消
+                                  </button>
+                                </div>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                className="rounded-xl bg-[#e23d4a] px-5 py-3 text-sm font-semibold disabled:opacity-50"
+                                style={BID_BUTTON}
+                                disabled={pinkBusy === item.id}
+                                onClick={() => setRollAskId(item.id)}
+                              >
+                                掷点
+                              </button>
+                            )
                           ) : item.myRollPoints != null ? (
                             <p className="text-sm">
                               你掷出 {item.myRollPoints} 点

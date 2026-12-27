@@ -31,6 +31,10 @@ import {
 } from "./itemClock";
 import { isPinkAuction } from "./pink";
 import { nextBidFloor } from "./priceCap";
+import {
+  readLiteRoomCache,
+  writeLiteRoomCache,
+} from "./roomCache";
 
 export type BuildRoomOptions = {
   /**
@@ -91,18 +95,99 @@ function withPriceStats(items: AuctionItem[]): AuctionItem[] {
   }));
 }
 
+let lastProgressAt = 0;
+let lastProgressSessionId = 0;
+
+function progressSession(sessionId: number) {
+  const now = Date.now();
+  if (
+    sessionId === lastProgressSessionId &&
+    now - lastProgressAt < 300
+  ) {
+    return getSessionById(sessionId);
+  }
+  lastProgressAt = now;
+  lastProgressSessionId = sessionId;
+  return maybeAutoProgress(sessionId);
+}
+
+function withFreshClocks(state: AuctionRoomState): AuctionRoomState {
+  const nowMs = Date.now();
+  const session = state.session;
+  const clockedItems = state.items.map((item) => ({
+    ...item,
+    remainingSeconds: remainingFromEndMs(
+      parseEndMs(itemClockIso(item, session?.endsAt)),
+      nowMs,
+    ),
+  }));
+  const activeItems = clockedItems.filter(
+    (item) =>
+      item.status === "active" ||
+      item.status === "voting" ||
+      item.status === "rolling",
+  );
+  let remainingSeconds = state.remainingSeconds;
+  let remainingLabel = state.remainingLabel;
+  if (session?.status === "live") {
+    const roomClock = roomRemainingFromItems(
+      clockedItems,
+      session.endsAt,
+      nowMs,
+    );
+    remainingSeconds = roomClock.remainingSeconds;
+    remainingLabel = roomClock.remainingLabel;
+  } else if (session?.status === "scheduled" && session.scheduledStart) {
+    remainingLabel = "距开始";
+    remainingSeconds = Math.max(
+      0,
+      Math.floor(
+        (new Date(session.scheduledStart).getTime() - nowMs) / 1000,
+      ),
+    );
+  }
+  return {
+    ...state,
+    items: clockedItems,
+    activeItems,
+    activeItem:
+      clockedItems.find(
+        (item) =>
+          item.status === "active" ||
+          item.status === "voting" ||
+          item.status === "rolling",
+      ) ?? null,
+    remainingSeconds,
+    remainingLabel,
+    serverNow: new Date(nowMs).toISOString(),
+  };
+}
+
 export function buildRoomState(
   sessionId?: number,
   options: BuildRoomOptions = {},
 ): AuctionRoomState {
   const lite = Boolean(options.lite);
+  const cacheable =
+    lite &&
+    options.includeDividends !== true &&
+    options.includePriceStats !== true &&
+    options.includeDividendReport !== true &&
+    !options.includeImages;
   const settings = getAuctionSettings();
   let session = sessionId
     ? getSessionById(sessionId)
     : getPublicAuctionSession();
 
   if (session) {
-    session = maybeAutoProgress(session.id) ?? session;
+    session = progressSession(session.id) ?? session;
+  }
+
+  if (cacheable) {
+    const cached = readLiteRoomCache(session?.id ?? null, options.viewerMemberId);
+    if (cached && cached.session?.status === session?.status) {
+      return withFreshClocks(cached);
+    }
   }
 
   const ended = session?.status === "ended";
@@ -213,7 +298,7 @@ export function buildRoomState(
     }));
   }
 
-  return {
+  const roomState: AuctionRoomState = {
     settings,
     session,
     items: publicItems,
@@ -247,4 +332,8 @@ export function buildRoomState(
         : null,
     paidWinnerKeys: session && ended ? listPaidWinnerKeys(session.id) : [],
   };
+  if (cacheable) {
+    writeLiteRoomCache(session?.id ?? null, options.viewerMemberId, roomState);
+  }
+  return roomState;
 }
