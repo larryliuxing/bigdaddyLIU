@@ -6,11 +6,25 @@ import {
   laterIso,
   remainingSeconds,
   resolveItemEndMs,
+  plannedLotEndIso,
   roomRemainingFromItems,
   shouldExtendItemClock,
 } from "../src/lib/auction/itemClock";
 
 const now = Date.parse("2026-10-04T12:00:00.000Z");
+
+assert.equal(
+  plannedLotEndIso("2026-10-04T13:00:00.000Z", "purple"),
+  "2026-10-04T13:00:00.000Z",
+);
+assert.equal(
+  plannedLotEndIso("2026-10-04T13:00:00.000Z", "pink"),
+  "2026-10-04T13:05:00.000Z",
+);
+assert.equal(
+  plannedLotEndIso("2026-10-04T13:00:00.000Z", "special_pink"),
+  "2026-10-04T13:05:00.000Z",
+);
 
 assert.equal(resolveItemEndMs("2026-10-04T12:05:00.000Z", "2026-10-04T12:10:00.000Z"), Date.parse("2026-10-04T12:05:00.000Z"));
 assert.equal(resolveItemEndMs(null, "2026-10-04T12:10:00.000Z"), Date.parse("2026-10-04T12:10:00.000Z"));

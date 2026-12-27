@@ -121,6 +121,7 @@ export function AuctionItemThumb({
   name,
   quality,
   className,
+  style,
   onOpen,
 }: {
   itemId?: number;
@@ -129,6 +130,7 @@ export function AuctionItemThumb({
   name: string;
   quality?: ItemQuality | null;
   className?: string;
+  style?: { height?: number | string; width?: number | string };
   onOpen: (payload: AuctionItemViewerPayload) => void;
 }) {
   const src = auctionItemImageSrc({ id: itemId, imageData, hasImage });
@@ -136,6 +138,7 @@ export function AuctionItemThumb({
     return (
       <div
         className={`flex items-center justify-center rounded-xl bg-[#121826] text-xs text-[var(--text-muted)] ${className ?? ""}`}
+        style={style}
       >
         无图
       </div>
@@ -146,6 +149,7 @@ export function AuctionItemThumb({
     <button
       type="button"
       className={`group relative overflow-hidden rounded-xl border border-transparent bg-[#121826] p-0 transition hover:border-[rgba(232,168,74,0.45)] focus:outline-none focus-visible:border-[rgba(232,168,74,0.65)] ${className ?? ""}`}
+      style={style}
       onClick={() =>
         onOpen({
           imageData: imageData ?? null,
@@ -164,7 +168,7 @@ export function AuctionItemThumb({
         alt={name}
         loading="lazy"
         decoding="async"
-        className="h-full w-full object-contain"
+        className="h-full w-full object-cover"
       />
       <span className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 to-transparent px-1.5 py-1 text-[10px] text-white/90 opacity-0 transition group-hover:opacity-100">
         点击放大
