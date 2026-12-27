@@ -226,50 +226,72 @@ const lineChipStyle: CSSProperties = {
 
 function zoomToolStyle(on: boolean): CSSProperties {
   return {
-    minHeight: 44,
-    borderRadius: 14,
+    minHeight: 36,
+    height: 36,
+    borderRadius: 10,
     border: on ? "1px solid #f8e2a8" : "1px solid rgba(240, 195, 90, 0.7)",
     background: on
       ? "linear-gradient(180deg, #ffe7a8, #e8a84a 58%, #c4892a)"
-      : "#2a2416",
+      : "rgba(42, 36, 22, 0.94)",
     color: on ? "#2a1c05" : "#f6edd4",
-    fontSize: "1rem",
-    fontWeight: 800,
+    fontSize: 14,
+    fontWeight: 700,
+    padding: "0 12px",
     cursor: "pointer",
+    whiteSpace: "nowrap",
   };
 }
 
 const zoomCloseStyle: CSSProperties = {
-  width: "min(100%, 480px)",
-  height: 72,
-  margin: "0 auto",
-  borderRadius: 22,
+  minHeight: 36,
+  height: 36,
+  borderRadius: 10,
   border: "1px solid #f8e2a8",
   color: "#2a1c05",
-  fontSize: "1.5rem",
+  fontSize: 14,
   fontWeight: 800,
-  letterSpacing: "0.28em",
+  padding: "0 14px",
   cursor: "pointer",
   background: "linear-gradient(180deg, #ffe7a8 0%, #f0c15a 42%, #d4922e 100%)",
-  boxShadow:
-    "inset 0 1px 0 rgba(255, 255, 255, 0.72), inset 0 -3px 0 rgba(120, 70, 10, 0.28), 0 10px 24px rgba(0, 0, 0, 0.45)",
+  boxShadow: "inset 0 1px 0 rgba(255, 255, 255, 0.72)",
 };
 
 const zoomOverlayStyle: CSSProperties = {
   position: "fixed",
   inset: 0,
   zIndex: 60,
-  display: "flex",
-  flexDirection: "column",
-  gap: 10,
-  padding: "14px 12px 16px",
   background: "rgba(5, 7, 12, 0.96)",
 };
 
 const zoomToolsStyle: CSSProperties = {
-  display: "grid",
-  gridTemplateColumns: "1fr 1fr",
+  position: "absolute",
+  left: 10,
+  right: 10,
+  bottom: 12,
+  zIndex: 2,
+  display: "flex",
+  flexWrap: "wrap",
+  justifyContent: "center",
   gap: 8,
+  padding: 8,
+  borderRadius: 14,
+  background: "rgba(8, 10, 16, 0.78)",
+  boxShadow: "0 8px 20px rgba(0, 0, 0, 0.35)",
+};
+
+const zoomCaptionStyle: CSSProperties = {
+  position: "absolute",
+  top: 10,
+  left: 10,
+  right: 10,
+  zIndex: 2,
+  margin: 0,
+  textAlign: "center",
+  color: "#fff6df",
+  fontSize: 15,
+  fontWeight: 800,
+  textShadow: "0 1px 8px rgba(0, 0, 0, 0.8)",
+  pointerEvents: "none",
 };
 
 const podiumStyle: CSSProperties = {
@@ -517,7 +539,7 @@ export function LeaderboardPanel({
   const [busy, setBusy] = useState(false);
   const [recognizing, setRecognizing] = useState(false);
   const [shotZoom, setShotZoom] = useState(false);
-  const [shotZoomLevel, setShotZoomLevel] = useState(1.5);
+  const [shotZoomLevel, setShotZoomLevel] = useState(1);
   const [shotPanMode, setShotPanMode] = useState(true);
   const [shotFitWidth, setShotFitWidth] = useState(320);
   const [shotLayout, setShotLayout] = useState(0);
@@ -641,7 +663,7 @@ export function LeaderboardPanel({
 
   function openShotZoom() {
     setShotZoom(true);
-    setShotZoomLevel(1.5);
+    setShotZoomLevel(1);
     setShotPanMode(true);
     setShotLayout((n) => n + 1);
   }
@@ -1660,61 +1682,17 @@ export function LeaderboardPanel({
 
         {shotZoom && imageData && (
           <div className="lb-zoom-overlay" style={zoomOverlayStyle} role="dialog" aria-modal="true" aria-label="放大图片框选">
-            <p className="lb-zoom-step">
+            <p className="lb-zoom-step" style={zoomCaptionStyle}>
               {!powersOk
                 ? "先框战斗力数字"
                 : previewNameOk === true
                   ? "战力和名字都对上了"
                   : `再框名字「${uploadName}」`}
             </p>
-            <p className="lb-zoom-help">
-              {shotPanMode
-                ? "现在可以拖动画面。移到要框的位置后，点「开始框选」。"
-                : "按住拖出一个框。框完后如需换位置，点「移动画面」。"}
-            </p>
-            <div className="lb-zoom-tools" style={zoomToolsStyle}>
-              <button
-                type="button"
-                className={shotPanMode ? "lb-zoom-tool is-on" : "lb-zoom-tool"}
-                style={zoomToolStyle(shotPanMode)}
-                onClick={() => setShotPanMode(true)}
-              >
-                移动画面
-              </button>
-              <button
-                type="button"
-                className={!shotPanMode ? "lb-zoom-tool is-on" : "lb-zoom-tool"}
-                style={zoomToolStyle(!shotPanMode)}
-                onClick={() => setShotPanMode(false)}
-              >
-                开始框选
-              </button>
-              <button
-                type="button"
-                className="lb-zoom-tool"
-                style={zoomToolStyle(false)}
-                onClick={() => {
-                  setShotZoomLevel((level) => Math.min(3, level + 0.5));
-                  setShotLayout((n) => n + 1);
-                }}
-              >
-                放大
-              </button>
-              <button
-                type="button"
-                className="lb-zoom-tool"
-                style={zoomToolStyle(false)}
-                onClick={() => {
-                  setShotZoomLevel((level) => Math.max(1, level - 0.5));
-                  setShotLayout((n) => n + 1);
-                }}
-              >
-                缩小
-              </button>
-            </div>
             <div
               ref={zoomStageRef}
               className="lb-zoom-stage"
+              style={{ position: "absolute", inset: 0, padding: "42px 0 108px" }}
               onScroll={() => setShotLayout((n) => n + 1)}
             >
               <div
@@ -1756,15 +1734,74 @@ export function LeaderboardPanel({
                 )}
               </div>
             </div>
-            {status && <p className="lb-zoom-status">{status}</p>}
-            <button
-              type="button"
-              className="lb-zoom-close"
-              style={zoomCloseStyle}
-              onClick={() => setShotZoom(false)}
-            >
-              关闭
-            </button>
+            <div className="lb-zoom-tools" style={zoomToolsStyle}>
+              <button
+                type="button"
+                className={shotPanMode ? "lb-zoom-tool is-on" : "lb-zoom-tool"}
+                style={zoomToolStyle(shotPanMode)}
+                onClick={() => setShotPanMode(true)}
+              >
+                移动画面
+              </button>
+              <button
+                type="button"
+                className={!shotPanMode ? "lb-zoom-tool is-on" : "lb-zoom-tool"}
+                style={zoomToolStyle(!shotPanMode)}
+                onClick={() => setShotPanMode(false)}
+              >
+                开始框选
+              </button>
+              <button
+                type="button"
+                className="lb-zoom-tool"
+                style={zoomToolStyle(false)}
+                onClick={() => {
+                  setShotZoomLevel((level) => Math.min(3, level + 0.5));
+                  setShotLayout((n) => n + 1);
+                }}
+              >
+                放大
+              </button>
+              <button
+                type="button"
+                className="lb-zoom-tool"
+                style={zoomToolStyle(false)}
+                onClick={() => {
+                  setShotZoomLevel((level) => Math.max(1, level - 0.5));
+                  setShotLayout((n) => n + 1);
+                }}
+              >
+                缩小
+              </button>
+              <button
+                type="button"
+                className="lb-zoom-close"
+                style={zoomCloseStyle}
+                onClick={() => setShotZoom(false)}
+              >
+                关闭
+              </button>
+            </div>
+            {status && (
+              <p
+                className="lb-zoom-status"
+                style={{
+                  position: "absolute",
+                  left: 12,
+                  right: 12,
+                  bottom: 78,
+                  zIndex: 2,
+                  margin: 0,
+                  textAlign: "center",
+                  color: "#f6edd4",
+                  fontSize: 13,
+                  fontWeight: 600,
+                  pointerEvents: "none",
+                }}
+              >
+                {status}
+              </p>
+            )}
           </div>
         )}
 
