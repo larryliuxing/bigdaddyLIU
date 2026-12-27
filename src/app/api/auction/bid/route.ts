@@ -57,7 +57,13 @@ export async function POST(request: Request) {
     });
   } catch (error) {
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : "出价失败" },
+      {
+        error: error instanceof Error ? error.message : "出价失败",
+        room: buildRoomState(session.id, {
+          lite: true,
+          viewerMemberId: member.id,
+        }),
+      },
       { status: 400 },
     );
   }

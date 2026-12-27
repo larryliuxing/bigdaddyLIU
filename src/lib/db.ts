@@ -66,6 +66,7 @@ import {
   resolveItemEndMs,
 } from "./auction/itemClock";
 import { sanitizeAuctionItemImage } from "./auction/itemImage";
+import { invalidateLiteRoomCache } from "./auction/roomCache";
 import {
   isNearName,
   pairOcrNamesToMembers,
@@ -2995,6 +2996,7 @@ export function rollPriceCapPoints(input: {
 
     if (points === 100) {
       const sold = awardPriceCapItem(item, input.memberId, 100);
+      invalidateLiteRoomCache();
       return { points, item: sold ?? item };
     }
 
@@ -3013,6 +3015,7 @@ export function rollPriceCapPoints(input: {
     const updated = getItemById(item.id) ?? item;
     updated.myRollPoints = points;
     updated.highRollPoints = Math.max(points, previousHigh);
+    invalidateLiteRoomCache();
     return { points, item: updated };
   })();
 }
@@ -3285,6 +3288,7 @@ export function castPinkVote(input: {
     `${item.name} 收到一票（匿名）`,
   );
   resolvePinkVoting(item.id);
+  invalidateLiteRoomCache();
   return getItemById(item.id)!;
 }
 
@@ -3337,6 +3341,7 @@ export function rollPinkPoints(input: { itemId: number; memberId: number }) {
     `${member?.name ?? "参与者"} 掷出 ${points} 点`,
   );
   resolvePinkRolling(item.id);
+  invalidateLiteRoomCache();
   return { points, item: getItemById(item.id)! };
 }
 
@@ -3449,6 +3454,7 @@ export function activateNextItem(sessionId: number): AuctionItem | null {
 export function closeItem(itemId: number): AuctionItem | null {
   const item = getItemById(itemId);
   if (!item || item.status !== "active") return null;
+  invalidateLiteRoomCache();
 
   if (isPinkAuction(item.quality)) {
     return beginPinkVote(itemId);
@@ -3546,6 +3552,7 @@ function finishSessionIfIdle(sessionId: number): AuctionSession {
 
   addEvent(sessionId, "system", "拍卖已结束");
   creditFinishedAuctionToBalance(sessionId);
+  invalidateLiteRoomCache();
   return getSessionById(sessionId)!;
 }
 
@@ -3629,6 +3636,7 @@ export function startAuctionSession(
   );
   activateAllPendingItems(sessionId);
   extendSessionClockForPink(sessionId);
+  invalidateLiteRoomCache();
   return getSessionById(sessionId)!;
 }
 
@@ -3770,6 +3778,13 @@ function closeDueActiveItems(sessionId: number) {
   }
 }
 
+const bidCooldownAt = new Map<string, number>();
+
+function noteSuccessfulBid(memberId: number, itemId: number) {
+  bidCooldownAt.set(`${memberId}:${itemId}`, Date.now());
+  invalidateLiteRoomCache();
+}
+
 export function placeBid(input: {
   sessionId: number;
   itemId: number;
@@ -3805,6 +3820,12 @@ export function placeBid(input: {
   if (!member) throw new Error("成员不存在");
   if (member.status === "exited") throw new Error("该成员已清退，无法出价");
 
+  const cooldownKey = `${input.memberId}:${input.itemId}`;
+  const lastBidAt = bidCooldownAt.get(cooldownKey) ?? 0;
+  if (Date.now() - lastBidAt < 1000) {
+    throw new Error("出价太快，请稍后再试");
+  }
+
   if (isPinkAuction(item.quality)) {
     const low = item.bidMin ?? item.startPrice;
     const high = item.bidMax;
@@ -3815,53 +3836,57 @@ export function placeBid(input: {
       throw new Error(`出价须在 ¥${low}～¥${high} 之间`);
     }
 
-    ensureDb()
-      .prepare(
-        `INSERT INTO auction_bids (session_id, item_id, member_id, amount, is_anonymous)
-         VALUES (?, ?, ?, ?, 0)`,
-      )
-      .run(input.sessionId, item.id, input.memberId, input.amount);
+    const placed = ensureDb().transaction(() => {
+      ensureDb()
+        .prepare(
+          `INSERT INTO auction_bids (session_id, item_id, member_id, amount, is_anonymous)
+           VALUES (?, ?, ?, ?, 0)`,
+        )
+        .run(input.sessionId, item.id, input.memberId, input.amount);
 
-    const standing = listStandingBids(item.id);
-    const top = standing[0]?.amount ?? input.amount;
-    ensureDb()
-      .prepare(`UPDATE auction_items SET current_price = ? WHERE id = ?`)
-      .run(top, item.id);
+      const standing = listStandingBids(item.id);
+      const top = standing[0]?.amount ?? input.amount;
+      ensureDb()
+        .prepare(`UPDATE auction_items SET current_price = ? WHERE id = ?`)
+        .run(top, item.id);
 
-    addEvent(
-      input.sessionId,
-      "bid",
-      `${member.name} 出价 ¥${input.amount}（${item.name}）`,
-    );
-    maybeExtendItemOnBid(item.id, input.sessionId);
+      addEvent(
+        input.sessionId,
+        "bid",
+        `${member.name} 出价 ¥${input.amount}（${item.name}）`,
+      );
+      maybeExtendItemOnBid(item.id, input.sessionId);
 
-    const bidRow = ensureDb()
-      .prepare(`SELECT * FROM auction_bids WHERE item_id = ? AND member_id = ? ORDER BY id DESC LIMIT 1`)
-      .get(item.id, input.memberId) as {
-      id: number;
-      session_id: number;
-      item_id: number;
-      member_id: number;
-      amount: number;
-      is_anonymous: number;
-      created_at: string;
-    };
-    const updated = getItemById(item.id)!;
-    updated.leadingBidderId = standing[0]?.memberId ?? member.id;
-    updated.leadingBidderName = standing[0]?.memberName ?? member.name;
-    return {
-      bid: {
-        id: bidRow.id,
-        sessionId: bidRow.session_id,
-        itemId: bidRow.item_id,
-        memberId: bidRow.member_id,
-        memberName: member.name,
-        amount: bidRow.amount,
-        isAnonymous: false,
-        createdAt: bidRow.created_at,
-      },
-      item: updated,
-    };
+      const bidRow = ensureDb()
+        .prepare(`SELECT * FROM auction_bids WHERE item_id = ? AND member_id = ? ORDER BY id DESC LIMIT 1`)
+        .get(item.id, input.memberId) as {
+        id: number;
+        session_id: number;
+        item_id: number;
+        member_id: number;
+        amount: number;
+        is_anonymous: number;
+        created_at: string;
+      };
+      const updated = getItemById(item.id)!;
+      updated.leadingBidderId = standing[0]?.memberId ?? member.id;
+      updated.leadingBidderName = standing[0]?.memberName ?? member.name;
+      return {
+        bid: {
+          id: bidRow.id,
+          sessionId: bidRow.session_id,
+          itemId: bidRow.item_id,
+          memberId: bidRow.member_id,
+          memberName: member.name,
+          amount: bidRow.amount,
+          isAnonymous: false,
+          createdAt: bidRow.created_at,
+        },
+        item: updated,
+      };
+    })();
+    noteSuccessfulBid(input.memberId, input.itemId);
+    return placed;
   }
 
   const hasBids = Boolean(
@@ -3885,88 +3910,92 @@ export function placeBid(input: {
     throw new Error(`出价至少 ¥${minAmount}`);
   }
 
-  const result = ensureDb()
-    .prepare(
-      `INSERT INTO auction_bids (session_id, item_id, member_id, amount, is_anonymous)
-       VALUES (?, ?, ?, ?, 0)`,
-    )
-    .run(input.sessionId, item.id, input.memberId, input.amount);
+  const placed = ensureDb().transaction(() => {
+    const result = ensureDb()
+      .prepare(
+        `INSERT INTO auction_bids (session_id, item_id, member_id, amount, is_anonymous)
+         VALUES (?, ?, ?, ?, 0)`,
+      )
+      .run(input.sessionId, item.id, input.memberId, input.amount);
 
-  ensureDb()
-    .prepare(`UPDATE auction_items SET current_price = ? WHERE id = ?`)
-    .run(input.amount, item.id);
+    ensureDb()
+      .prepare(`UPDATE auction_items SET current_price = ? WHERE id = ?`)
+      .run(input.amount, item.id);
 
-  const hitCap = cap != null && input.amount + 1e-9 >= cap;
-  if (!hitCap) maybeExtendItemOnBid(item.id, input.sessionId);
+    const hitCap = cap != null && input.amount + 1e-9 >= cap;
+    if (!hitCap) maybeExtendItemOnBid(item.id, input.sessionId);
 
-  addEvent(
-    input.sessionId,
-    "bid",
-    `${member.name} 出价 ¥${input.amount}（${item.name}）`,
-  );
-
-  // One wave when the price first crosses 300, 600, or 1000.
-  // A later bid that stays in the same band does not fire again.
-  const previousPrice = item.currentPrice;
-  const crossed =
-    input.amount > 1000 && previousPrice <= 1000
-      ? 1000
-      : input.amount > 600 && previousPrice <= 600
-        ? 600
-        : input.amount > 300 && previousPrice <= 300
-          ? 300
-          : null;
-  if (crossed === 1000) {
     addEvent(
       input.sessionId,
-      "bid_fanfare_1000",
-      `大哥${member.name}牛逼！这件上品灵器非你莫属！`,
+      "bid",
+      `${member.name} 出价 ¥${input.amount}（${item.name}）`,
     );
-  } else if (crossed === 600) {
-    addEvent(
-      input.sessionId,
-      "bid_fanfare_600",
-      `${member.name}豪掷：¥${input.amount}，还有谁！`,
-    );
-  } else if (crossed === 300) {
-    addEvent(
-      input.sessionId,
-      "bid_fanfare_300",
-      `${member.name}出价：¥${input.amount}，势必拿下这件物品`,
-    );
-  }
 
-  if (hitCap && cap != null) beginPriceCapRoll(item, cap);
+    // One wave when the price first crosses 300, 600, or 1000.
+    // A later bid that stays in the same band does not fire again.
+    const previousPrice = item.currentPrice;
+    const crossed =
+      input.amount > 1000 && previousPrice <= 1000
+        ? 1000
+        : input.amount > 600 && previousPrice <= 600
+          ? 600
+          : input.amount > 300 && previousPrice <= 300
+            ? 300
+            : null;
+    if (crossed === 1000) {
+      addEvent(
+        input.sessionId,
+        "bid_fanfare_1000",
+        `大哥${member.name}牛逼！这件上品灵器非你莫属！`,
+      );
+    } else if (crossed === 600) {
+      addEvent(
+        input.sessionId,
+        "bid_fanfare_600",
+        `${member.name}豪掷：¥${input.amount}，还有谁！`,
+      );
+    } else if (crossed === 300) {
+      addEvent(
+        input.sessionId,
+        "bid_fanfare_300",
+        `${member.name}出价：¥${input.amount}，势必拿下这件物品`,
+      );
+    }
 
-  const bidRow = ensureDb()
-    .prepare(`SELECT * FROM auction_bids WHERE id = ?`)
-    .get(Number(result.lastInsertRowid)) as {
-    id: number;
-    session_id: number;
-    item_id: number;
-    member_id: number;
-    amount: number;
-    is_anonymous: number;
-    created_at: string;
-  };
+    if (hitCap && cap != null) beginPriceCapRoll(item, cap);
 
-  const updated = getItemById(item.id)!;
-  updated.leadingBidderId = member.id;
-  updated.leadingBidderName = member.name;
+    const bidRow = ensureDb()
+      .prepare(`SELECT * FROM auction_bids WHERE id = ?`)
+      .get(Number(result.lastInsertRowid)) as {
+      id: number;
+      session_id: number;
+      item_id: number;
+      member_id: number;
+      amount: number;
+      is_anonymous: number;
+      created_at: string;
+    };
 
-  return {
-    bid: {
-      id: bidRow.id,
-      sessionId: bidRow.session_id,
-      itemId: bidRow.item_id,
-      memberId: bidRow.member_id,
-      memberName: member.name,
-      amount: bidRow.amount,
-      isAnonymous: false,
-      createdAt: bidRow.created_at,
-    },
-    item: updated,
-  };
+    const updated = getItemById(item.id)!;
+    updated.leadingBidderId = member.id;
+    updated.leadingBidderName = member.name;
+
+    return {
+      bid: {
+        id: bidRow.id,
+        sessionId: bidRow.session_id,
+        itemId: bidRow.item_id,
+        memberId: bidRow.member_id,
+        memberName: member.name,
+        amount: bidRow.amount,
+        isAnonymous: false,
+        createdAt: bidRow.created_at,
+      },
+      item: updated,
+    };
+  })();
+  noteSuccessfulBid(input.memberId, input.itemId);
+  return placed;
 }
 
 export function advanceAuction(sessionId: number): AuctionSession {
