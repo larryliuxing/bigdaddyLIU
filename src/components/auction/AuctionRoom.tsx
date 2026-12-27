@@ -148,7 +148,7 @@ function lotMaterial(
     position: "relative",
     overflow: "hidden",
     borderRadius: 16,
-    padding: 18,
+    padding: 10,
     border: `2px solid ${tint}`,
     background: `radial-gradient(88% 74% at 50% 102%, rgba(255,255,255,0.36), ${tint}aa 22%, rgba(255,255,255,0) 66%), linear-gradient(180deg, rgba(255,255,255,0.1), rgba(255,255,255,0) 14%), linear-gradient(180deg, ${top}, ${bottom})`,
     boxShadow: starred
@@ -202,6 +202,8 @@ export function AuctionRoom({
   } | null>(null);
   const [viewer, setViewer] = useState<AuctionItemViewerPayload | null>(null);
   const [hallFilter, setHallFilter] = useState<AuctionHallFilter>("all");
+  const [openDividends, setOpenDividends] = useState<number[]>([]);
+  const [hallColumns, setHallColumns] = useState(1);
   const [starredIds, setStarredIds] = useState<number[]>([]);
   const [danmakuOn] = useDanmakuOn();
   const [danmaku, setDanmaku] = useState<
@@ -276,6 +278,38 @@ export function AuctionRoom({
   useEffect(() => {
     if (!danmakuOn) setDanmaku([]);
   }, [danmakuOn]);
+
+  useEffect(() => {
+    const update = () => {
+      const width = window.innerWidth;
+      setHallColumns(width >= 980 ? 3 : width >= 720 ? 2 : 1);
+    };
+    update();
+    window.addEventListener("resize", update);
+    return () => window.removeEventListener("resize", update);
+  }, []);
+
+  useEffect(() => {
+    if (!danmakuOn || room?.session?.status !== "live") return;
+    const tips = [
+      "喜欢的东西可以点收藏，再用收藏筛选只看收藏的物品",
+      "可以点紫色、粉色、金色，只看这一类拍品",
+      "收藏后的物品会排到最上面",
+    ];
+    let index = 0;
+    const showTip = () => {
+      pushDanmaku(
+        tips[index % tips.length],
+        `tip-${Date.now()}-${index}`,
+        "bid",
+        16 + (index % 4) * 18,
+      );
+      index += 1;
+    };
+    showTip();
+    const timer = window.setInterval(showTip, 10_000);
+    return () => window.clearInterval(timer);
+  }, [danmakuOn, room?.session?.status]);
 
   useEffect(() => {
     let alive = true;
@@ -542,7 +576,10 @@ export function AuctionRoom({
 
   return (
     <div className="app-shell">
-      <div className="auction-frame">
+      <div
+        className="auction-frame"
+        style={{ width: "min(100%, 1440px)", padding: "16px 12px 32px" }}
+      >
         <div className="grid-bg" />
 
         <header className="relative z-10 mb-5 flex flex-wrap items-center justify-between gap-3">
@@ -599,7 +636,7 @@ export function AuctionRoom({
               <DanmakuToggle className="btn-ghost px-2.5 py-1 text-xs" />
             </div>
           </div>
-          <ul className="max-h-56 space-y-1.5 overflow-y-auto overscroll-contain pr-1 text-sm text-[var(--text-muted)] sm:max-h-72">
+          <ul className="max-h-14 space-y-1 overflow-y-auto overscroll-contain pr-1 text-sm text-[var(--text-muted)]">
             {(room?.recentEvents ?? []).length === 0 && <li>暂无动态</li>}
             {(room?.recentEvents ?? []).map((ev) => (
               <li
@@ -703,6 +740,14 @@ export function AuctionRoom({
             </div>
           )}
 
+          <div
+            className="auction-lot-grid"
+            style={{
+              display: "grid",
+              gridTemplateColumns: `repeat(${hallColumns}, minmax(0, 1fr))`,
+              gap: 10,
+            }}
+          >
           {visibleItems.map((item) => {
               const q = qualityMeta(item.quality);
               const min = room?.minNextBids?.[item.id] ?? item.startPrice;
@@ -765,14 +810,16 @@ export function AuctionRoom({
                   className={`auction-lot auction-lot-${lotTier}${starred ? " is-starred" : ""}`}
                   style={lotMaterial(lotTier, starred)}
                 >
-                  <div className="auction-lot-body flex flex-col gap-4 sm:flex-row">
+                  <div className="auction-lot-body flex flex-col gap-2">
+                    <div className="flex gap-2">
                     <AuctionItemThumb
                       itemId={item.id}
                       imageData={item.imageData}
                       hasImage={item.hasImage}
                       name={item.name}
                       quality={item.quality}
-                      className="mx-auto h-28 w-28 sm:mx-0"
+                      className="h-[132px] w-[132px] shrink-0"
+                      style={{ height: 132, width: 132 }}
                       onOpen={(payload) =>
                         setViewer({
                           ...payload,
@@ -812,12 +859,37 @@ export function AuctionRoom({
                             className="mt-1 font-medium"
                             style={LOT_COPY}
                           />
-                          <p className="mt-1 text-xs font-medium" style={LOT_COPY}>
-                            {isPinkAuction(item.quality) ? "参与者：" : "分红人员："}
+                          <button
+                            type="button"
+                            className="mt-1 text-left text-xs font-medium"
+                            style={{
+                              ...LOT_COPY,
+                              background: "transparent",
+                              border: 0,
+                              padding: 0,
+                              cursor: "pointer",
+                            }}
+                            onClick={() =>
+                              setOpenDividends((prev) =>
+                                prev.includes(item.id)
+                                  ? prev.filter((id) => id !== item.id)
+                                  : [...prev, item.id],
+                              )
+                            }
+                          >
+                            {isPinkAuction(item.quality) ? "参与明细" : "分红明细"}
                             {item.dividendMemberNames.length > 0
-                              ? item.dividendMemberNames.join("、")
-                              : "未设置"}
-                          </p>
+                              ? ` · ${item.dividendMemberNames.length}人`
+                              : " · 未设置"}
+                            {openDividends.includes(item.id) ? " · 收起" : " · 展开"}
+                          </button>
+                          {openDividends.includes(item.id) && (
+                            <p className="mt-1 text-xs font-medium" style={LOT_COPY}>
+                              {item.dividendMemberNames.length > 0
+                                ? item.dividendMemberNames.join("、")
+                                : "未设置"}
+                            </p>
+                          )}
                         </div>
                         <div className="flex shrink-0 flex-col items-end gap-1">
                           {member && (
@@ -850,7 +922,7 @@ export function AuctionRoom({
                           )}
                         </div>
                       </div>
-                      <p className="mt-3 text-2xl font-bold" style={LOT_PRICE}>
+                      <p className="mt-2 text-xl font-bold" style={LOT_PRICE}>
                         ¥{item.currentPrice}
                       </p>
                       {!isPinkAuction(item.quality) && (
@@ -1065,10 +1137,12 @@ export function AuctionRoom({
                         </div>
                       )}
                     </div>
+                    </div>
                   </div>
                 </article>
               );
             })}
+          </div>
 
           {session?.status === "ended" && (
             <div className="space-y-5">
@@ -1095,7 +1169,7 @@ export function AuctionRoom({
         </section>
 
         <p className="relative z-10 mt-6 text-center text-xs text-[var(--text-muted)]">
-          不提倡倒爷。本场拍品同时竞拍；最后一分钟出价只给该件加时 60 秒。
+          不提倡倒爷。本场拍品同时竞拍；粉色比其他物品晚 5 分钟结束。最后一分钟出价只给该件加时 60 秒。
         </p>
 
         {toast && (

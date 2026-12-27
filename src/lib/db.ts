@@ -58,6 +58,9 @@ import { auctionDurationError } from "./auction/duration";
 import {
   applyLastMinuteExtend,
   itemIsDue,
+  isPinkLotQuality,
+  plannedLotEndIso,
+  PINK_EXTRA_MS,
   laterIso,
   parseEndMs,
   resolveItemEndMs,
@@ -3408,7 +3411,7 @@ export function activateAllPendingItems(sessionId: number): AuctionItem[] {
 
   const activatedAt = nowIso();
   const session = getSessionById(sessionId);
-  const itemEndsAt = session?.endsAt ?? null;
+  const sessionEndsAt = session?.endsAt ?? null;
   const update = database.prepare(
     `UPDATE auction_items
      SET status = 'active', activated_at = ?, current_price = start_price, ends_at = ?
@@ -3416,6 +3419,9 @@ export function activateAllPendingItems(sessionId: number): AuctionItem[] {
   );
   const tx = database.transaction(() => {
     for (const row of pending) {
+      const itemEndsAt = sessionEndsAt
+        ? plannedLotEndIso(sessionEndsAt, row.quality)
+        : null;
       update.run(activatedAt, itemEndsAt, row.id);
     }
     database
@@ -3622,7 +3628,56 @@ export function startAuctionSession(
     `拍卖开始，${items.length} 件拍品同时竞拍，时长 ${session.durationMinutes} 分钟`,
   );
   activateAllPendingItems(sessionId);
+  extendSessionClockForPink(sessionId);
   return getSessionById(sessionId)!;
+}
+
+function plannedSessionEndMs(session: AuctionSession) {
+  if (session.startedAt) {
+    const started = Date.parse(session.startedAt);
+    if (Number.isFinite(started)) {
+      return started + session.durationMinutes * 60_000;
+    }
+  }
+  return parseEndMs(session.endsAt);
+}
+
+function extendSessionClockForPink(sessionId: number) {
+  const session = getSessionById(sessionId);
+  if (!session?.endsAt) return;
+  const planned = plannedSessionEndMs(session);
+  if (planned == null) return;
+  const pinkEndIso = new Date(planned + PINK_EXTRA_MS).toISOString();
+  const openPink = ensureDb()
+    .prepare(
+      `SELECT id, quality, ends_at, status FROM auction_items
+       WHERE session_id = ? AND status IN ('active', 'voting', 'rolling')`,
+    )
+    .all(sessionId) as Array<{
+    id: number;
+    quality: string | null;
+    ends_at: string | null;
+    status: string;
+  }>;
+  let hasPink = false;
+  for (const row of openPink) {
+    if (!isPinkLotQuality(row.quality)) continue;
+    hasPink = true;
+    if (row.status !== "active") continue;
+    const current = resolveItemEndMs(row.ends_at, session.endsAt);
+    if (current != null && current < planned + PINK_EXTRA_MS) {
+      ensureDb()
+        .prepare(`UPDATE auction_items SET ends_at = ? WHERE id = ?`)
+        .run(pinkEndIso, row.id);
+    }
+  }
+  if (!hasPink) return;
+  const sessionEnds = laterIso(session.endsAt, pinkEndIso);
+  if (sessionEnds !== session.endsAt) {
+    ensureDb()
+      .prepare(`UPDATE auction_sessions SET ends_at = ? WHERE id = ?`)
+      .run(sessionEnds, sessionId);
+  }
 }
 
 function freezeSharedItemClocks(
@@ -3630,13 +3685,22 @@ function freezeSharedItemClocks(
   sessionEndsAt: string | null | undefined,
 ) {
   if (!sessionEndsAt) return;
-  ensureDb()
+  const session = getSessionById(sessionId);
+  const plannedMs = session ? plannedSessionEndMs(session) : parseEndMs(sessionEndsAt);
+  const plannedIso =
+    plannedMs != null ? new Date(plannedMs).toISOString() : sessionEndsAt;
+  const rows = ensureDb()
     .prepare(
-      `UPDATE auction_items
-       SET ends_at = ?
+      `SELECT id, quality FROM auction_items
        WHERE session_id = ? AND status = 'active' AND ends_at IS NULL`,
     )
-    .run(sessionEndsAt, sessionId);
+    .all(sessionId) as Array<{ id: number; quality: string | null }>;
+  const update = ensureDb().prepare(
+    `UPDATE auction_items SET ends_at = ? WHERE id = ?`,
+  );
+  for (const row of rows) {
+    update.run(plannedLotEndIso(plannedIso, row.quality), row.id);
+  }
 }
 
 function maybeExtendItemOnBid(itemId: number, sessionId: number) {
@@ -3688,6 +3752,8 @@ function closeDueActiveItems(sessionId: number) {
   if (!session) return;
 
   freezeSharedItemClocks(session.id, session.endsAt);
+  extendSessionClockForPink(sessionId);
+  const refreshed = getSessionById(sessionId) ?? session;
   const now = Date.now();
   const active = ensureDb()
     .prepare(
@@ -3697,7 +3763,7 @@ function closeDueActiveItems(sessionId: number) {
     .all(sessionId) as Array<{ id: number; ends_at: string | null }>;
 
   for (const row of active) {
-    const endMs = resolveItemEndMs(row.ends_at, session.endsAt);
+    const endMs = resolveItemEndMs(row.ends_at, refreshed.endsAt);
     if (itemIsDue(endMs, now)) {
       closeItem(row.id);
     }

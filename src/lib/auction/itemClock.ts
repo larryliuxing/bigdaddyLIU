@@ -12,6 +12,22 @@
 
 export const ITEM_LAST_MINUTE_MS = 60_000;
 export const ITEM_EXTEND_MS = 60_000;
+/** Pink lots stay open this long after the session's planned close. */
+export const PINK_EXTRA_MS = 5 * 60_000;
+
+export function isPinkLotQuality(quality: string | null | undefined) {
+  return quality === "pink" || quality === "special_pink";
+}
+
+export function plannedLotEndIso(
+  sessionEndsAt: string,
+  quality: string | null | undefined,
+) {
+  const endMs = parseEndMs(sessionEndsAt);
+  if (endMs == null) return sessionEndsAt;
+  const extra = isPinkLotQuality(quality) ? PINK_EXTRA_MS : 0;
+  return new Date(endMs + extra).toISOString();
+}
 
 export function parseEndMs(iso: string | null | undefined): number | null {
   if (!iso) return null;

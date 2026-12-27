@@ -70,10 +70,28 @@ select {
 }
 
 .auction-frame {
-  width: min(100%, 960px);
+  width: min(100%, 1440px);
   min-height: calc(100dvh - var(--sound-bar-h));
   position: relative;
-  padding: 24px 20px 40px;
+  padding: 16px 12px 32px;
+}
+
+.auction-lot-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+
+@media (min-width: 720px) {
+  .auction-lot-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 980px) {
+  .auction-lot-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
 }
 
 /* Quiet glass card. The live item frame is also set inline so it still
