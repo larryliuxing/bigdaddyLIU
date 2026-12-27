@@ -1,5 +1,6 @@
 import Database from "better-sqlite3";
 import bcrypt from "bcryptjs";
+import { randomInt } from "crypto";
 import fs from "fs";
 import path from "path";
 import type {
@@ -300,6 +301,14 @@ export function ensureDb(): Database.Database {
       image_data TEXT,
       has_image INTEGER NOT NULL DEFAULT 0,
       updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+      FOREIGN KEY(member_id) REFERENCES members(id)
+    );
+
+    CREATE TABLE IF NOT EXISTS leaderboard_spot_checks (
+      member_id INTEGER PRIMARY KEY,
+      status TEXT NOT NULL,
+      passed_on TEXT,
+      selected_at TEXT NOT NULL,
       FOREIGN KEY(member_id) REFERENCES members(id)
     );
 
@@ -5463,9 +5472,22 @@ export function getLeaderboardBoard(thresholdRatio?: number) {
     .filter((member) => !listed.has(member.id))
     .map((member) => ({ memberId: member.id, memberName: member.name }));
 
+  const spotChecks = readSpotCheckMap();
+  const marked = entries.map((entry) => {
+    const check = spotChecks.get(entry.memberId);
+    return {
+      ...entry,
+      spotCheckSelected: check?.status === "selected",
+      spotCheckPassedOn:
+        check?.status === "passed" ? check.passedOn : null,
+    };
+  });
+  const spotCheck = summarizeSpotChecks(marked);
+
   return {
-    entries,
+    entries: marked,
     missing,
+    spotCheck,
     stats: {
       count,
       average: Math.round(average * 10) / 10,
@@ -5476,6 +5498,183 @@ export function getLeaderboardBoard(thresholdRatio?: number) {
       professionThresholds,
     },
   };
+}
+
+function beijingDateNow() {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Shanghai",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+}
+
+function listActiveLeaderboardMemberIds(): number[] {
+  const rows = ensureDb()
+    .prepare(
+      `SELECT le.member_id
+       FROM leaderboard_entries le
+       LEFT JOIN members m ON m.id = le.member_id
+       WHERE m.id IS NULL OR COALESCE(m.status, 'active') = 'active'`,
+    )
+    .all() as Array<{ member_id: number }>;
+  return rows.map((row) => row.member_id);
+}
+
+function readSpotCheckMap() {
+  pruneSpotChecks();
+  const rows = ensureDb()
+    .prepare(
+      `SELECT member_id, status, passed_on FROM leaderboard_spot_checks`,
+    )
+    .all() as Array<{
+    member_id: number;
+    status: string;
+    passed_on: string | null;
+  }>;
+  return new Map(
+    rows.map((row) => [
+      row.member_id,
+      { status: row.status, passedOn: row.passed_on },
+    ]),
+  );
+}
+
+function pruneSpotChecks() {
+  const ids = listActiveLeaderboardMemberIds();
+  const db = ensureDb();
+  if (ids.length === 0) {
+    db.prepare(`DELETE FROM leaderboard_spot_checks`).run();
+    return;
+  }
+  const placeholders = ids.map(() => "?").join(", ");
+  db.prepare(
+    `DELETE FROM leaderboard_spot_checks WHERE member_id NOT IN (${placeholders})`,
+  ).run(...ids);
+  finishSpotCheckRoundIfComplete(ids);
+}
+
+function finishSpotCheckRoundIfComplete(ids = listActiveLeaderboardMemberIds()) {
+  if (ids.length === 0) return false;
+  const db = ensureDb();
+  const selected = db
+    .prepare(
+      `SELECT COUNT(*) as count FROM leaderboard_spot_checks WHERE status = 'selected'`,
+    )
+    .get() as { count: number };
+  if (selected.count > 0) return false;
+  const passed = db
+    .prepare(
+      `SELECT COUNT(*) as count FROM leaderboard_spot_checks WHERE status = 'passed'`,
+    )
+    .get() as { count: number };
+  if (passed.count < ids.length) return false;
+  db.prepare(`DELETE FROM leaderboard_spot_checks`).run();
+  return true;
+}
+
+function summarizeSpotChecks(
+  entries: Array<{
+    memberId: number;
+    memberName: string;
+    combatPower: number;
+    rank: number;
+    spotCheckSelected?: boolean;
+    spotCheckPassedOn?: string | null;
+  }>,
+) {
+  const selected = entries
+    .filter((entry) => entry.spotCheckSelected)
+    .map((entry) => ({
+      memberId: entry.memberId,
+      memberName: entry.memberName,
+      combatPower: entry.combatPower,
+      rank: entry.rank,
+    }));
+  const passedCount = entries.filter((entry) => entry.spotCheckPassedOn).length;
+  return {
+    selected,
+    passedCount,
+    remainingCount: entries.length - passedCount - selected.length,
+    total: entries.length,
+  };
+}
+
+function pickRandomIds(ids: number[], count: number) {
+  const pool = [...ids];
+  for (let i = pool.length - 1; i > 0; i -= 1) {
+    const j = randomInt(i + 1);
+    const swap = pool[i];
+    pool[i] = pool[j];
+    pool[j] = swap;
+  }
+  return pool.slice(0, count);
+}
+
+export function drawLeaderboardSpotCheck(count: number) {
+  const wanted = Math.floor(count);
+  if (!Number.isFinite(wanted) || wanted < 1) {
+    throw new Error("请填写要抽查的人数");
+  }
+  pruneSpotChecks();
+  const db = ensureDb();
+  const active = db
+    .prepare(
+      `SELECT COUNT(*) as count FROM leaderboard_spot_checks WHERE status = 'selected'`,
+    )
+    .get() as { count: number };
+  if (active.count > 0) {
+    throw new Error("请先把当前抽中的人点抽查完毕");
+  }
+  const ids = listActiveLeaderboardMemberIds();
+  if (ids.length === 0) {
+    throw new Error("还没有人上榜，无法抽查");
+  }
+  const passed = new Set(
+    (
+      db
+        .prepare(
+          `SELECT member_id FROM leaderboard_spot_checks WHERE status = 'passed'`,
+        )
+        .all() as Array<{ member_id: number }>
+    ).map((row) => row.member_id),
+  );
+  let eligible = ids.filter((id) => !passed.has(id));
+  if (eligible.length === 0) {
+    db.prepare(`DELETE FROM leaderboard_spot_checks`).run();
+    eligible = ids;
+  }
+  const picked = pickRandomIds(eligible, Math.min(wanted, eligible.length));
+  const insert = db.prepare(
+    `INSERT INTO leaderboard_spot_checks (member_id, status, passed_on, selected_at)
+     VALUES (?, 'selected', NULL, ?)`,
+  );
+  const selectedAt = new Date().toISOString();
+  const tx = db.transaction(() => {
+    for (const memberId of picked) insert.run(memberId, selectedAt);
+  });
+  tx();
+  return getLeaderboardBoard();
+}
+
+export function completeLeaderboardSpotCheck(memberId: number) {
+  pruneSpotChecks();
+  const db = ensureDb();
+  const row = db
+    .prepare(
+      `SELECT status FROM leaderboard_spot_checks WHERE member_id = ?`,
+    )
+    .get(memberId) as { status: string } | undefined;
+  if (!row || row.status !== "selected") {
+    throw new Error("这个人当前不在抽查名单里");
+  }
+  db.prepare(
+    `UPDATE leaderboard_spot_checks
+     SET status = 'passed', passed_on = ?
+     WHERE member_id = ?`,
+  ).run(beijingDateNow(), memberId);
+  const roundFinished = finishSpotCheckRoundIfComplete();
+  return { board: getLeaderboardBoard(), roundFinished };
 }
 
 export function getLeaderboardImage(memberId: number): string | null {

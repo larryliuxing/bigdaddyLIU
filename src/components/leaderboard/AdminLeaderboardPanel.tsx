@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import type {
   LeaderboardEntry,
   LeaderboardMissingMember,
+  LeaderboardSpotCheckState,
   LeaderboardStats,
 } from "@/lib/types";
 import { LEADERBOARD_PROFESSIONS } from "@/lib/leaderboard/profession";
@@ -83,6 +84,20 @@ const dangerButtonStyle: CSSProperties = {
   color: "#ff8d84",
 };
 
+const spotDrawButtonStyle: CSSProperties = {
+  ...saveLinesStyle,
+  width: "auto",
+  minWidth: 148,
+  padding: "0 18px",
+};
+
+const spotDoneButtonStyle: CSSProperties = {
+  ...ghostButtonStyle,
+  border: "1px solid #f8e2a8",
+  background: "linear-gradient(180deg, #ffe7a8, #e8a84a 58%, #c4892a)",
+  color: "#2a1c05",
+};
+
 function formatUpdatedAt(raw: string) {
   const iso = /T/.test(raw) ? raw : `${raw.replace(" ", "T")}Z`;
   const d = new Date(iso);
@@ -107,6 +122,11 @@ export function AdminLeaderboardPanel({ adminName }: { adminName: string }) {
   const [stats, setStats] = useState<LeaderboardStats | null>(null);
   const [entries, setEntries] = useState<LeaderboardEntry[]>([]);
   const [missing, setMissing] = useState<LeaderboardMissingMember[]>([]);
+  const [spotCount, setSpotCount] = useState("3");
+  const [spotCheck, setSpotCheck] = useState<LeaderboardSpotCheckState | null>(
+    null,
+  );
+  const [spotBusy, setSpotBusy] = useState(false);
   const [filter, setFilter] = useState("");
   const [busy, setBusy] = useState(false);
   const [removingId, setRemovingId] = useState<number | null>(null);
@@ -128,11 +148,13 @@ export function AdminLeaderboardPanel({ adminName }: { adminName: string }) {
       entries?: LeaderboardEntry[];
       missing?: LeaderboardMissingMember[];
       stats?: LeaderboardStats;
+      spotCheck?: LeaderboardSpotCheckState;
     } | null) => {
       if (!board) return;
       setEntries(board.entries ?? []);
       setMissing(board.missing ?? []);
       if (board.stats) setStats(board.stats);
+      if (board.spotCheck) setSpotCheck(board.spotCheck);
     },
     [],
   );
@@ -151,6 +173,7 @@ export function AdminLeaderboardPanel({ adminName }: { adminName: string }) {
       ...(data.professionThresholds ?? {}),
     });
     applyBoard(data.board ?? null);
+    if (data.spotCheck) setSpotCheck(data.spotCheck);
   }, [applyBoard]);
 
   useEffect(() => {
@@ -241,6 +264,62 @@ export function AdminLeaderboardPanel({ adminName }: { adminName: string }) {
       setError("网络错误");
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function drawSpotCheck() {
+    const count = Number(spotCount);
+    setSpotBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const res = await fetch("/api/leaderboard/spot-check", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "draw", count }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setError(typeof data.error === "string" ? data.error : "抽查失败");
+        return;
+      }
+      applyBoard(data.board ?? null);
+      const names = (data.spotCheck?.selected ?? [])
+        .map((person: { memberName: string }) => person.memberName)
+        .join("、");
+      setMessage(names ? `本轮抽中：${names}` : "已抽出本轮抽查名单");
+    } catch {
+      setError("网络错误，抽查失败");
+    } finally {
+      setSpotBusy(false);
+    }
+  }
+
+  async function completeSpotCheck(memberId: number, memberName: string) {
+    setSpotBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const res = await fetch("/api/leaderboard/spot-check", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "complete", memberId }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setError(typeof data.error === "string" ? data.error : "标记失败");
+        return;
+      }
+      applyBoard(data.board ?? null);
+      setMessage(
+        data.roundFinished
+          ? "全体人员都已抽查完毕，通过日期已清除，可以开始下一轮"
+          : `「${memberName}」已抽查完毕`,
+      );
+    } catch {
+      setError("网络错误，标记失败");
+    } finally {
+      setSpotBusy(false);
     }
   }
 
@@ -460,6 +539,76 @@ export function AdminLeaderboardPanel({ adminName }: { adminName: string }) {
         </section>
 
         <section className="mt-4 rounded-2xl border border-[var(--border-soft)] bg-[rgba(18,22,34,0.95)] p-4">
+          <h2 className="text-base font-semibold text-[#fff6df]">战力抽查</h2>
+          <p className="mt-1 text-xs leading-relaxed text-[var(--text-muted)]">
+            填写每次抽几个人。点战力抽查后，排行榜上这些人的框会变亮，并显示随机战力抽查选中。查完后点抽查完毕，本轮不会再抽到他们。全部查完后，通过日期会清掉，再开始下一轮。
+          </p>
+          <div className="mt-3 flex flex-wrap items-end gap-2">
+            <label className="block space-y-1.5">
+              <span className="text-xs text-[var(--text-muted)]">每次抽查人数</span>
+              <input
+                className="field !w-28"
+                type="number"
+                min={1}
+                max={200}
+                inputMode="numeric"
+                value={spotCount}
+                onChange={(e) => setSpotCount(e.target.value)}
+              />
+            </label>
+            <button
+              type="button"
+              className="lb-save-lines"
+              style={spotDrawButtonStyle}
+              disabled={spotBusy || busy}
+              onClick={() => void drawSpotCheck()}
+            >
+              {spotBusy ? "处理中…" : "战力抽查"}
+            </button>
+          </div>
+          <p className="mt-3 text-xs text-[var(--text-muted)]">
+            {spotCheck
+              ? `本轮已通过 ${spotCheck.passedCount} / ${spotCheck.total} 人，还剩 ${spotCheck.remainingCount} 人未抽到`
+              : "还没有开始本轮抽查"}
+          </p>
+          {spotCheck && spotCheck.selected.length > 0 && (
+            <ul className="mt-3 grid gap-2">
+              {spotCheck.selected.map((person) => (
+                <li
+                  key={person.memberId}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#ffe7a8] bg-[rgba(72,56,18,0.72)] px-3 py-2"
+                  style={{
+                    border: "1px solid #ffe7a8",
+                    background: "rgba(72, 56, 18, 0.72)",
+                    borderRadius: 12,
+                    padding: "8px 12px",
+                  }}
+                >
+                  <div>
+                    <p className="text-sm font-semibold text-[#fff6df]">
+                      #{person.rank} {person.memberName}
+                    </p>
+                    <p className="text-xs text-[#ffe7a8]">
+                      随机战力抽查选中 · 战力 {formatPower(person.combatPower)}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    style={spotDoneButtonStyle}
+                    disabled={spotBusy}
+                    onClick={() =>
+                      void completeSpotCheck(person.memberId, person.memberName)
+                    }
+                  >
+                    抽查完毕
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+
+        <section className="mt-4 rounded-2xl border border-[var(--border-soft)] bg-[rgba(18,22,34,0.95)] p-4">
           <h2 className="text-sm font-medium text-[var(--text-muted)]">
             上榜识别示例图
           </h2>
@@ -562,6 +711,10 @@ export function AdminLeaderboardPanel({ adminName }: { adminName: string }) {
                       {formatUpdatedAt(entry.updatedAt)}
                       {entry.belowThreshold ? " · 战力不合格" : ""}
                       {!entry.hasImage ? " · 无截图" : ""}
+                      {entry.spotCheckSelected ? " · 随机战力抽查选中" : ""}
+                      {entry.spotCheckPassedOn
+                        ? ` · 随机抽查通过 ${entry.spotCheckPassedOn}`
+                        : ""}
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">

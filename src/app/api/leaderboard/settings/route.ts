@@ -15,11 +15,13 @@ import {
 export const runtime = "nodejs";
 
 function settingsPayload() {
+  const board = getLeaderboardBoard();
   return {
     filterEnabled: getLeaderboardPowerFilterEnabled(),
     uploadEnabled: getLeaderboardUploadEnabled(),
     professionThresholds: getLeaderboardProfessionThresholds(),
-    board: getLeaderboardBoard(),
+    board,
+    spotCheck: board.spotCheck,
   };
 }
 
