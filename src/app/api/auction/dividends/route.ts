@@ -12,7 +12,10 @@ import {
   updateSessionTaxRate,
 } from "@/lib/db";
 import { buildRoomState } from "@/lib/auction/room";
-import { parseAuctionTaxPercent } from "@/lib/auction/tax";
+import {
+  auctionTaxRangeLabel,
+  parseAuctionTaxPercent,
+} from "@/lib/auction/tax";
 
 export const runtime = "nodejs";
 
@@ -72,7 +75,7 @@ export async function POST(request: Request) {
       const taxRate = parseAuctionTaxPercent(body?.taxPercent);
       if (taxRate == null) {
         return NextResponse.json(
-          { error: "税率需在 0%–10% 之间" },
+          { error: `税率需在 ${auctionTaxRangeLabel()} 之间` },
           { status: 400 },
         );
       }
@@ -104,7 +107,7 @@ export async function POST(request: Request) {
           : parseAuctionTaxPercent(body.taxPercent);
       if (taxRate == null) {
         return NextResponse.json(
-          { error: "税率需在 0%–10% 之间" },
+          { error: `税率需在 ${auctionTaxRangeLabel()} 之间` },
           { status: 400 },
         );
       }

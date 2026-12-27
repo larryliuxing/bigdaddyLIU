@@ -517,7 +517,7 @@ export function LeaderboardPanel({
   const [busy, setBusy] = useState(false);
   const [recognizing, setRecognizing] = useState(false);
   const [shotZoom, setShotZoom] = useState(false);
-  const [shotZoomLevel, setShotZoomLevel] = useState(2);
+  const [shotZoomLevel, setShotZoomLevel] = useState(1.5);
   const [shotPanMode, setShotPanMode] = useState(true);
   const [shotFitWidth, setShotFitWidth] = useState(320);
   const [shotLayout, setShotLayout] = useState(0);
@@ -641,7 +641,7 @@ export function LeaderboardPanel({
 
   function openShotZoom() {
     setShotZoom(true);
-    setShotZoomLevel(2);
+    setShotZoomLevel(1.5);
     setShotPanMode(true);
     setShotLayout((n) => n + 1);
   }
