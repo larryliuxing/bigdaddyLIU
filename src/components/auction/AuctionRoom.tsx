@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import type {
   AuctionItem,
@@ -115,16 +116,20 @@ const BID_BUTTON: CSSProperties = {
 
 const DICE_BUTTON: CSSProperties = {
   display: "flex",
-  width: 48,
-  height: 48,
-  flexShrink: 0,
+  width: "100%",
+  minHeight: 48,
   alignItems: "center",
   justifyContent: "center",
+  gap: 8,
   borderRadius: 12,
   border: "1px solid #c4895a",
   background: "#f4efe4",
   color: "#2a1c12",
+  fontSize: 16,
+  fontWeight: 800,
   cursor: "pointer",
+  position: "relative",
+  zIndex: 3,
 };
 
 const LOT_PLATE = {
@@ -727,7 +732,7 @@ export function AuctionRoom({
                       ? `你掷出 ${item.myRollPoints} 点`
                       : "掷 1–100 点"
                   }
-                  className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-[#c4895a] bg-[#f4efe4] text-[#2a1c12] disabled:opacity-60"
+                  className="mt-3 flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border border-[#c4895a] bg-[#f4efe4] text-[#2a1c12] disabled:opacity-60"
                   style={DICE_BUTTON}
                   disabled={
                     pinkBusy === item.id || item.myRollPoints != null
@@ -743,10 +748,13 @@ export function AuctionRoom({
                 >
                   {item.myRollPoints != null ? (
                     <span className="text-base font-bold tabular-nums">
-                      {item.myRollPoints}
+                      已掷 {item.myRollPoints} 点
                     </span>
                   ) : (
-                    <DiceIcon />
+                    <>
+                      <DiceIcon />
+                      <span>{pinkBusy === item.id ? "掷点中…" : "掷点"}</span>
+                    </>
                   )}
                 </button>
               ) : null;
@@ -929,7 +937,6 @@ export function AuctionRoom({
                             >
                               {biddingId === item.id ? "出价中…" : "出价"}
                             </button>
-                            {diceButton}
                           </div>
                       )}
                       {(item.status === "active" || capRoll) && !member && (
@@ -937,7 +944,6 @@ export function AuctionRoom({
                           <p className="text-sm text-[var(--text-muted)]">
                             请以成员身份登录后出价
                           </p>
-                          {diceButton}
                         </div>
                       )}
                       {item.status === "voting" && (
@@ -1016,6 +1022,7 @@ export function AuctionRoom({
                               ? "。你的点数就是当前最高，同分先掷的人优先。"
                               : ""}
                           </p>
+                          {diceButton}
                         </div>
                       )}
                       {item.status === "rolling" &&
@@ -1119,10 +1126,19 @@ export function AuctionRoom({
           ))}
         </div>
 
-        {rollConfirm && (
+        {rollConfirm && typeof document !== "undefined" && createPortal(
           <div
-            className="fixed inset-0 z-[70] flex items-center justify-center px-4"
-            style={{ background: "rgba(0,0,0,0.62)" }}
+            className="fixed inset-0 z-[80] flex items-center justify-center px-4"
+            style={{
+              position: "fixed",
+              inset: 0,
+              zIndex: 80,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              padding: "0 16px",
+              background: "rgba(0,0,0,0.62)",
+            }}
             onClick={() => setRollConfirm(null)}
           >
             <div
@@ -1172,7 +1188,8 @@ export function AuctionRoom({
                 </button>
               </div>
             </div>
-          </div>
+          </div>,
+          document.body,
         )}
 
         {viewer && (
