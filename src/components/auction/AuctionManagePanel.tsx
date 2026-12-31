@@ -232,7 +232,7 @@ export function AuctionManagePanel({
       }
       setSessions(data.sessions || []);
       setMessage(
-        `已新建场次：${formatBeijingSessionLabel(scheduledStart)} · 税率 ${createTaxPercent}%`,
+        `已新建场次：${formatBeijingSessionLabel(scheduledStart)} · 税率（管理费） ${createTaxPercent}%`,
       );
       setCreateDate(beijingTodayDate());
       setCreateTime("15:00");
@@ -271,7 +271,7 @@ export function AuctionManagePanel({
       setSessions(data.sessions || []);
       setRoom(data.room);
       syncEditFields(data.room);
-      setMessage(`场次设置已更新 · 税率 ${taxPercent}%`);
+      setMessage(`场次设置已更新 · 税率（管理费） ${taxPercent}%`);
     } catch {
       setError("网络错误");
     } finally {
@@ -827,7 +827,7 @@ export function AuctionManagePanel({
                 </label>
                 <label className="block flex-1 space-y-1.5">
                   <span className="text-xs text-[var(--text-muted)]">
-                    本场税率（{auctionTaxRangeLabel()}）
+                    本场税率（管理费）（{auctionTaxRangeLabel()}）
                   </span>
                   <input
                     className="field"
@@ -880,7 +880,7 @@ export function AuctionManagePanel({
                         </p>
                         <p className="mt-1 text-xs text-[var(--text-muted)]">
                           时长 {s.durationMinutes} 分钟 · 拍品 {s.itemCount} 件
-                          · 税率 {(s.taxRate * 100).toFixed(1)}% · 点击进入
+                          · 税率（管理费） {(s.taxRate * 100).toFixed(1)}% · 点击进入
                         </p>
                       </button>
                       <div className="flex flex-wrap items-center gap-2">
@@ -990,7 +990,7 @@ export function AuctionManagePanel({
                   </label>
                   <label className="block flex-1 space-y-1.5">
                     <span className="text-xs text-[var(--text-muted)]">
-                      本场税率（{auctionTaxRangeLabel()}）
+                      本场税率（管理费）（{auctionTaxRangeLabel()}）
                     </span>
                     <input
                       className="field"
@@ -1013,7 +1013,7 @@ export function AuctionManagePanel({
                 </div>
               ) : (
                 <p className="mt-3 text-sm text-[var(--text-muted)]">
-                  本场税率{" "}
+                  本场税率（管理费）{" "}
                   {((session?.taxRate ?? 0) * 100).toFixed(1)}%。
                   进行中 / 已完成场次的时间设置不可更改。
                   {session?.status === "ended" &&
@@ -1077,7 +1077,7 @@ export function AuctionManagePanel({
                 >
                   <p className="text-sm font-medium">重拍</p>
                   <p className="mt-1 text-xs text-[var(--text-muted)]">
-                    另开一场，勾选要再拍的东西，或直接全部重拍。原场成交和分红保留。税率沿用本场{" "}
+                    另开一场，勾选要再拍的东西，或直接全部重拍。原场成交和分红保留。税率（管理费）沿用本场{" "}
                     {((session.taxRate ?? 0) * 100).toFixed(1)}
                     %，新场次里还可以改。
                   </p>

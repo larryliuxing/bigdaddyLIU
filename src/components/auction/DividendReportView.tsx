@@ -124,7 +124,7 @@ export function DividendReportView({
               本场分红总览（公开留存）
             </h2>
             <p className="mt-1 text-xs text-[var(--text-muted)]">
-              税率 {(summary.taxRate * 100).toFixed(1)}% · 成交{" "}
+              税率（管理费） {(summary.taxRate * 100).toFixed(1)}% · 成交{" "}
               {summary.soldCount} 件 · 分红池为税后金额
             </p>
           </div>
@@ -132,7 +132,7 @@ export function DividendReportView({
             <div className="flex flex-wrap items-end gap-2">
               <label className="block space-y-1">
                 <span className="text-xs text-[var(--text-muted)]">
-                  本场税率 %（0–{MAX_AUCTION_TAX_PERCENT}）
+                  本场税率（管理费） %（0–{MAX_AUCTION_TAX_PERCENT}）
                 </span>
                 <input
                   className="field !w-24"
@@ -153,7 +153,7 @@ export function DividendReportView({
                 disabled={busy || Boolean(report.powerLocked)}
                 onClick={onCalculate}
               >
-                {report.calculated ? "按当前税率重算" : "计算分红"}
+                {report.calculated ? "按当前税率（管理费）重算" : "计算分红"}
               </button>
             </div>
           )}

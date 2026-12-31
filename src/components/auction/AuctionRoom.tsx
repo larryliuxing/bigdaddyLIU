@@ -1424,7 +1424,7 @@ export function AuctionRoom({
         </section>
 
         <p className="relative z-10 mt-6 text-center text-xs text-[var(--text-muted)]">
-          不提倡倒爷。本场拍品同时竞拍；粉色比其他物品晚 5 分钟结束。最后一分钟出价只给该件加时 60 秒。
+          不提倡倒爷。本场拍品同时竞拍；粉色比其他物品晚 15 分钟结束。最后一分钟出价只给该件加时 60 秒。
         </p>
 
         {toast && (

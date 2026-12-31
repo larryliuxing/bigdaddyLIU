@@ -116,6 +116,12 @@ export async function PATCH(request: Request) {
           { status: 400 },
         );
       }
+      if (code === "internal_account") {
+        return NextResponse.json(
+          { error: "内部账号不能改名" },
+          { status: 400 },
+        );
+      }
       return NextResponse.json({ error: "成员名称已存在" }, { status: 409 });
     }
   }
@@ -146,6 +152,9 @@ export async function DELETE(request: Request) {
     return NextResponse.json({ ok: true });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
+    if (message === "内部账号不能清退") {
+      return NextResponse.json({ error: message }, { status: 400 });
+    }
     console.error("[admin/members DELETE]", id, message);
     return NextResponse.json(
       { error: "标记清退失败，请稍后重试" },

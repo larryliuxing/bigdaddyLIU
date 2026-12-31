@@ -83,7 +83,7 @@ export async function POST(request: Request) {
       const taxRate = parseAuctionTaxPercent(body?.taxPercent);
       if (taxRate == null) {
         return NextResponse.json(
-          { error: `税率需在 ${auctionTaxRangeLabel()} 之间` },
+          { error: `税率（管理费）需在 ${auctionTaxRangeLabel()} 之间` },
           { status: 400 },
         );
       }
@@ -137,7 +137,7 @@ export async function POST(request: Request) {
       const taxRate = parseAuctionTaxPercent(body?.taxPercent);
       if (taxRate == null) {
         return NextResponse.json(
-          { error: `税率需在 ${auctionTaxRangeLabel()} 之间` },
+          { error: `税率（管理费）需在 ${auctionTaxRangeLabel()} 之间` },
           { status: 400 },
         );
       }
