@@ -66,6 +66,10 @@ import {
   resolveItemEndMs,
 } from "./auction/itemClock";
 import { sanitizeAuctionItemImage } from "./auction/itemImage";
+import {
+  INTERNAL_ACCOUNT_NAMES,
+  isInternalAccountName,
+} from "./members/internalAccounts";
 import { invalidateLiteRoomCache } from "./auction/roomCache";
 import {
   isNearName,
@@ -533,6 +537,7 @@ function seedIfEmpty(database: Database.Database) {
   ensureColumn(database, "members", "last_login_ip", "TEXT");
   ensureColumn(database, "members", "last_login_at", "TEXT");
   replaceGuildRosterOnce(database);
+  ensureInternalAccounts(database);
 
   ensureColumn(database, "bosses", "drops_image", "TEXT");
   ensureColumn(
@@ -1087,6 +1092,32 @@ function replaceGuildRosterOnce(database: Database.Database) {
   );
 }
 
+/** Keep the three internal accounts present and active. */
+function ensureInternalAccounts(database: Database.Database) {
+  const byName = database.prepare(
+    `SELECT id, status FROM members WHERE name = ?`,
+  );
+  const insert = database.prepare(
+    `INSERT INTO members (name, role, status, password_hash)
+     VALUES (?, 'normal', 'active', NULL)`,
+  );
+  const restore = database.prepare(
+    `UPDATE members
+     SET status = 'active', exited_at = NULL
+     WHERE id = ?`,
+  );
+  for (const name of INTERNAL_ACCOUNT_NAMES) {
+    const existing = byName.get(name) as
+      | { id: number; status: string | null }
+      | undefined;
+    if (!existing) {
+      insert.run(name);
+      continue;
+    }
+    if (existing.status === "exited") restore.run(existing.id);
+  }
+}
+
 /** Test hook: run the roster swap again on the open database. */
 export function reapplyCurrentRoster() {
   const database = ensureDb();
@@ -1094,6 +1125,7 @@ export function reapplyCurrentRoster() {
     .prepare(`DELETE FROM app_meta WHERE key = ?`)
     .run(ROSTER_REPLACE_META_KEY);
   replaceGuildRosterOnce(database);
+  ensureInternalAccounts(database);
 }
 
 /** Normalize item names so「祝福的生命之石」matches across spaces / case. */
@@ -1466,6 +1498,9 @@ export function renameMember(id: number, nextName: string): Member | null {
 
   const current = getMemberById(id);
   if (!current) return null;
+  if (isInternalAccountName(current.name)) {
+    throw new Error("internal_account");
+  }
   if (current.name === name) return toMember(current);
 
   const clash = getMemberByName(name);
@@ -1515,11 +1550,14 @@ export function markMemberExited(id: number): boolean {
   const database = ensureDb();
   const existing = database
     .prepare(
-      `SELECT id FROM members
+      `SELECT id, name FROM members
        WHERE id = ? AND COALESCE(status, 'active') != 'exited'`,
     )
-    .get(id);
+    .get(id) as { id: number; name: string } | undefined;
   if (!existing) return false;
+  if (isInternalAccountName(existing.name)) {
+    throw new Error("内部账号不能清退");
+  }
 
   const tx = database.transaction(() => {
     database
@@ -4542,7 +4580,7 @@ export function calculateDividends(
   const fundTax = balanceTracked
     ? recordAuctionTaxInFund(sessionId, report.summary.taxTotal)
     : null;
-  const taxLabel = `已计算分红（税率 ${(taxRate * 100).toFixed(1)}%）`;
+  const taxLabel = `已计算分红（税率（管理费）${(taxRate * 100).toFixed(1)}%）`;
   addEvent(
     sessionId,
     "dividend",
@@ -5511,17 +5549,18 @@ export function getLeaderboardBoard(thresholdRatio?: number) {
   const filterEnabled = getLeaderboardPowerFilterEnabled();
   const uploadEnabled = getLeaderboardUploadEnabled();
   const professionThresholds = getLeaderboardProfessionThresholds();
-  const rows = ensureDb()
-    .prepare(
-      `SELECT le.id, le.member_id, COALESCE(m.name, le.member_name) as member_name,
+  const rows = (
+    ensureDb()
+      .prepare(
+        `SELECT le.id, le.member_id, COALESCE(m.name, le.member_name) as member_name,
               le.combat_power, le.profession, le.ocr_name,
               le.has_image, le.updated_at, m.role as member_role
        FROM leaderboard_entries le
        LEFT JOIN members m ON m.id = le.member_id
        WHERE m.id IS NULL OR COALESCE(m.status, 'active') = 'active'
        ORDER BY le.combat_power DESC, le.updated_at ASC, le.id ASC`,
-    )
-    .all() as Array<{
+      )
+      .all() as Array<{
     id: number;
     member_id: number;
     member_name: string;
@@ -5531,7 +5570,8 @@ export function getLeaderboardBoard(thresholdRatio?: number) {
     has_image: number | null;
     updated_at: string;
     member_role: MemberRole | null;
-  }>;
+  }>
+  ).filter((row) => !isInternalAccountName(row.member_name));
 
   const count = rows.length;
   const average =
@@ -5564,7 +5604,10 @@ export function getLeaderboardBoard(thresholdRatio?: number) {
 
   const listed = new Set(entries.map((entry) => entry.memberId));
   const missing = listMembers()
-    .filter((member) => !listed.has(member.id))
+    .filter(
+      (member) =>
+        !listed.has(member.id) && !isInternalAccountName(member.name),
+    )
     .map((member) => ({ memberId: member.id, memberName: member.name }));
 
   const spotChecks = readSpotCheckMap();
@@ -5613,7 +5656,12 @@ function listActiveLeaderboardMemberIds(): number[] {
        WHERE m.id IS NULL OR COALESCE(m.status, 'active') = 'active'`,
     )
     .all() as Array<{ member_id: number }>;
-  return rows.map((row) => row.member_id);
+  return rows
+    .map((row) => row.member_id)
+    .filter((id) => {
+      const member = getMemberById(id);
+      return !member || !isInternalAccountName(member.name);
+    });
 }
 
 function readSpotCheckMap() {

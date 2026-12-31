@@ -13,7 +13,7 @@
 export const ITEM_LAST_MINUTE_MS = 60_000;
 export const ITEM_EXTEND_MS = 60_000;
 /** Pink lots stay open this long after the session's planned close. */
-export const PINK_EXTRA_MS = 5 * 60_000;
+export const PINK_EXTRA_MS = 15 * 60_000;
 
 export function isPinkLotQuality(quality: string | null | undefined) {
   return quality === "pink" || quality === "special_pink";

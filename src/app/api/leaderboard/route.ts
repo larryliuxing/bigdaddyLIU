@@ -8,6 +8,7 @@ import {
   upsertLeaderboardEntry,
 } from "@/lib/db";
 import { LEADERBOARD_UPLOAD_CLOSED_MESSAGE } from "@/lib/leaderboard/powerGate";
+import { isInternalAccountName } from "@/lib/members/internalAccounts";
 import { parseCombatPowerScreenshot } from "@/lib/leaderboard/parse";
 import { parseLeaderboardProfession } from "@/lib/leaderboard/profession";
 import {
@@ -25,6 +26,12 @@ export async function POST(request: Request) {
   const member = await requireMemberSession();
   if (!member) {
     return NextResponse.json({ error: "请先选择身份登录" }, { status: 401 });
+  }
+  if (isInternalAccountName(member.name)) {
+    return NextResponse.json(
+      { error: "内部账号不参加战力排行榜" },
+      { status: 403 },
+    );
   }
   if (!getLeaderboardUploadEnabled()) {
     return NextResponse.json(
@@ -69,6 +76,12 @@ export async function POST(request: Request) {
       return NextResponse.json(
         { error: "要帮的成员不存在或已清退" },
         { status: 404 },
+      );
+    }
+    if (isInternalAccountName(target.name)) {
+      return NextResponse.json(
+        { error: "内部账号不参加战力排行榜" },
+        { status: 403 },
       );
     }
     targetId = target.id;
