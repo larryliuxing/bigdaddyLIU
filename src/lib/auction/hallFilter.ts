@@ -1,6 +1,24 @@
-export type AuctionHallFilter = "all" | "purple" | "pink" | "gold" | "star";
+export type AuctionHallColor = "all" | "purple" | "pink" | "gold";
+export type AuctionHallAlliance = "all" | "one" | "two";
 
-export type HallItem = { id: number; quality: string };
+/** Color, favorites, and alliance are chosen separately and applied together. */
+export type AuctionHallFilter = {
+  color: AuctionHallColor;
+  starredOnly: boolean;
+  alliance: AuctionHallAlliance;
+};
+
+export const EMPTY_HALL_FILTER: AuctionHallFilter = {
+  color: "all",
+  starredOnly: false,
+  alliance: "all",
+};
+
+export type HallItem = {
+  id: number;
+  quality: string;
+  alliance?: "one" | "two" | null;
+};
 
 /** Purple, pink (including special pink), and gold. Older colors count as purple. */
 export function hallQuality(quality: string): "purple" | "pink" | "gold" {
@@ -10,7 +28,7 @@ export function hallQuality(quality: string): "purple" | "pink" | "gold" {
 }
 
 /**
- * Color or star filter, then pinned stars first.
+ * Color, favorites, and alliance together, then pinned stars first.
  * `starredIds` is newest-first, so the star just tapped sits at the top.
  * Unstarred items keep their original order.
  */
@@ -20,12 +38,16 @@ export function filterAuctionHallItems<T extends HallItem>(
   starredIds: readonly number[],
 ): T[] {
   const stars = new Set(starredIds);
-  const filtered =
-    filter === "all"
-      ? items
-      : filter === "star"
-        ? items.filter((item) => stars.has(item.id))
-        : items.filter((item) => hallQuality(item.quality) === filter);
+  const filtered = items.filter((item) => {
+    if (filter.color !== "all" && hallQuality(item.quality) !== filter.color) {
+      return false;
+    }
+    if (filter.starredOnly && !stars.has(item.id)) return false;
+    if (filter.alliance !== "all" && item.alliance !== filter.alliance) {
+      return false;
+    }
+    return true;
+  });
   const rank = new Map(starredIds.map((id, index) => [id, index]));
   return filtered
     .map((item, index) => ({ item, index }))

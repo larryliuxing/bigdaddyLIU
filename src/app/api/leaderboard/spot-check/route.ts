@@ -16,7 +16,12 @@ export async function POST(request: Request) {
   const action = String(body?.action ?? "");
   try {
     if (action === "draw") {
-      const board = drawLeaderboardSpotCheck(Number(body?.count));
+      const rawCap = body?.maxPower;
+      const maxPower =
+        rawCap == null || rawCap === ""
+          ? null
+          : Number(rawCap);
+      const board = drawLeaderboardSpotCheck(Number(body?.count), maxPower);
       return NextResponse.json({ ok: true, board, spotCheck: board.spotCheck });
     }
     if (action === "complete") {

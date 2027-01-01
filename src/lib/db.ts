@@ -5477,6 +5477,7 @@ export function deleteGuildFundEntry(
 }
 
 const LEADERBOARD_POWER_FILTER_KEY = "leaderboard_power_filter_enabled";
+const LEADERBOARD_SPOT_CHECK_MAX_POWER_KEY = "leaderboard_spot_check_max_power";
 const LEADERBOARD_UPLOAD_ENABLED_KEY = "leaderboard_upload_enabled";
 const LEADERBOARD_PROFESSION_THRESHOLDS_KEY =
   "leaderboard_profession_thresholds";
@@ -5620,7 +5621,12 @@ export function getLeaderboardBoard(thresholdRatio?: number) {
         check?.status === "passed" ? check.passedOn : null,
     };
   });
-  const spotCheck = summarizeSpotChecks(marked);
+  const spotCap = readSpotCheckMaxPower();
+  const spotCheck = summarizeSpotChecks(
+    spotCap == null
+      ? marked
+      : marked.filter((entry) => entry.combatPower <= spotCap),
+  );
 
   return {
     entries: marked,
@@ -5647,16 +5653,35 @@ function beijingDateNow() {
   }).format(new Date());
 }
 
-function listActiveLeaderboardMemberIds(): number[] {
+function readSpotCheckMaxPower(): number | null {
+  const raw = readMeta(LEADERBOARD_SPOT_CHECK_MAX_POWER_KEY);
+  if (raw == null || raw === "") return null;
+  const value = Number(raw);
+  return Number.isFinite(value) && value > 0 ? value : null;
+}
+
+function writeSpotCheckMaxPower(maxPower: number | null) {
+  writeMeta(
+    LEADERBOARD_SPOT_CHECK_MAX_POWER_KEY,
+    maxPower == null ? "" : String(maxPower),
+  );
+}
+
+function listActiveLeaderboardMemberIds(maxPower?: number | null): number[] {
   const rows = ensureDb()
     .prepare(
-      `SELECT le.member_id
+      `SELECT le.member_id, le.combat_power
        FROM leaderboard_entries le
        LEFT JOIN members m ON m.id = le.member_id
        WHERE m.id IS NULL OR COALESCE(m.status, 'active') = 'active'`,
     )
-    .all() as Array<{ member_id: number }>;
+    .all() as Array<{ member_id: number; combat_power: number }>;
   return rows
+    .filter(
+      (row) =>
+        maxPower == null ||
+        (Number.isFinite(row.combat_power) && row.combat_power <= maxPower),
+    )
     .map((row) => row.member_id)
     .filter((id) => {
       const member = getMemberById(id);
@@ -5694,10 +5719,12 @@ function pruneSpotChecks() {
   db.prepare(
     `DELETE FROM leaderboard_spot_checks WHERE member_id NOT IN (${placeholders})`,
   ).run(...ids);
-  finishSpotCheckRoundIfComplete(ids);
+  finishSpotCheckRoundIfComplete();
 }
 
-function finishSpotCheckRoundIfComplete(ids = listActiveLeaderboardMemberIds()) {
+function finishSpotCheckRoundIfComplete(
+  ids = listActiveLeaderboardMemberIds(readSpotCheckMaxPower()),
+) {
   if (ids.length === 0) return false;
   const db = ensureDb();
   const selected = db
@@ -5706,13 +5733,16 @@ function finishSpotCheckRoundIfComplete(ids = listActiveLeaderboardMemberIds()) 
     )
     .get() as { count: number };
   if (selected.count > 0) return false;
+  const placeholders = ids.map(() => "?").join(", ");
   const passed = db
     .prepare(
-      `SELECT COUNT(*) as count FROM leaderboard_spot_checks WHERE status = 'passed'`,
+      `SELECT COUNT(*) as count FROM leaderboard_spot_checks
+       WHERE status = 'passed' AND member_id IN (${placeholders})`,
     )
-    .get() as { count: number };
+    .get(...ids) as { count: number };
   if (passed.count < ids.length) return false;
   db.prepare(`DELETE FROM leaderboard_spot_checks`).run();
+  writeSpotCheckMaxPower(null);
   return true;
 }
 
@@ -5754,11 +5784,22 @@ function pickRandomIds(ids: number[], count: number) {
   return pool.slice(0, count);
 }
 
-export function drawLeaderboardSpotCheck(count: number) {
+export function drawLeaderboardSpotCheck(
+  count: number,
+  maxPower?: number | null,
+) {
   const wanted = Math.floor(count);
   if (!Number.isFinite(wanted) || wanted < 1) {
     throw new Error("请填写要抽查的人数");
   }
+  const cap =
+    maxPower == null || maxPower === ("" as unknown)
+      ? null
+      : Number(maxPower);
+  if (cap != null && (!Number.isFinite(cap) || cap <= 0)) {
+    throw new Error("战力上限要填大于 0 的数字");
+  }
+  writeSpotCheckMaxPower(cap);
   pruneSpotChecks();
   const db = ensureDb();
   const active = db
@@ -5769,9 +5810,11 @@ export function drawLeaderboardSpotCheck(count: number) {
   if (active.count > 0) {
     throw new Error("请先把当前抽中的人点抽查完毕");
   }
-  const ids = listActiveLeaderboardMemberIds();
+  const ids = listActiveLeaderboardMemberIds(cap);
   if (ids.length === 0) {
-    throw new Error("还没有人上榜，无法抽查");
+    throw new Error(
+      cap == null ? "还没有人上榜，无法抽查" : "没有战力在这个数及以下的人",
+    );
   }
   const passed = new Set(
     (
