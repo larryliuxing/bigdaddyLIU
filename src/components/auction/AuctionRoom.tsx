@@ -40,6 +40,7 @@ import {
 } from "@/lib/auction/bidFanfare";
 import { mergeAuctionRoom } from "@/lib/auction/mergeRoom";
 import {
+  EMPTY_HALL_FILTER,
   filterAuctionHallItems,
   readAuctionStars,
   writeAuctionStars,
@@ -330,7 +331,7 @@ export function AuctionRoom({
   const roomRef = useRef<AuctionRoomState | null>(initialRoom);
   const lastBidAtRef = useRef(0);
   const [viewer, setViewer] = useState<AuctionItemViewerPayload | null>(null);
-  const [hallFilter, setHallFilter] = useState<AuctionHallFilter>("all");
+  const [hallFilter, setHallFilter] = useState<AuctionHallFilter>(EMPTY_HALL_FILTER);
   const [openDividends, setOpenDividends] = useState<number[]>([]);
   const [hallColumns, setHallColumns] = useState(1);
   const [starredIds, setStarredIds] = useState<number[]>([]);
@@ -423,6 +424,7 @@ export function AuctionRoom({
     const tips = [
       "喜欢的东西可以点收藏，再用收藏筛选只看收藏的物品",
       "可以点紫色、粉色、金色，只看这一类拍品",
+      "颜色、收藏、一盟二盟可以一起选，比如紫色加收藏再加一盟",
       "收藏后的物品会排到最上面",
     ];
     let index = 0;
@@ -880,10 +882,9 @@ export function AuctionRoom({
                   ["purple", "紫"],
                   ["pink", "粉"],
                   ["gold", "金"],
-                  ...(member ? ([["star", "收藏"]] as const) : []),
                 ] as const
               ).map(([id, label]) => {
-                const on = hallFilter === id;
+                const on = hallFilter.color === id;
                 return (
                   <button
                     key={id}
@@ -891,22 +892,61 @@ export function AuctionRoom({
                     aria-pressed={on}
                     className={`auction-chip${on ? " is-on" : ""}`}
                     style={chipStyle(on)}
-                    onClick={() => setHallFilter(id)}
+                    onClick={() =>
+                      setHallFilter((prev) => ({ ...prev, color: id }))
+                    }
                   >
-                    {id === "star" ? (
-                      <span className="inline-flex items-center gap-1">
-                        <StarIcon filled className="h-3.5 w-3.5" />
-                        {label}
-                      </span>
-                    ) : (
-                      label
-                    )}
+                    {label}
+                  </button>
+                );
+              })}
+              {member && (
+                <button
+                  type="button"
+                  aria-pressed={hallFilter.starredOnly}
+                  className={`auction-chip${hallFilter.starredOnly ? " is-on" : ""}`}
+                  style={chipStyle(hallFilter.starredOnly)}
+                  onClick={() =>
+                    setHallFilter((prev) => ({
+                      ...prev,
+                      starredOnly: !prev.starredOnly,
+                    }))
+                  }
+                >
+                  <span className="inline-flex items-center gap-1">
+                    <StarIcon filled className="h-3.5 w-3.5" />
+                    收藏
+                  </span>
+                </button>
+              )}
+              {(
+                [
+                  ["one", "一盟"],
+                  ["two", "二盟"],
+                ] as const
+              ).map(([id, label]) => {
+                const on = hallFilter.alliance === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    aria-pressed={on}
+                    className={`auction-chip${on ? " is-on" : ""}`}
+                    style={chipStyle(on)}
+                    onClick={() =>
+                      setHallFilter((prev) => ({
+                        ...prev,
+                        alliance: prev.alliance === id ? "all" : id,
+                      }))
+                    }
+                  >
+                    {label}
                   </button>
                 );
               })}
               {member && (
                 <span className="text-xs text-[var(--text-muted)]">
-                  点每件右上角的星收藏，本场排到最上面
+                  颜色、收藏、战盟可以一起选
                 </span>
               )}
             </div>
@@ -936,13 +976,11 @@ export function AuctionRoom({
 
           {boardItems.length > 0 && visibleItems.length === 0 && (
             <div className="auction-lot auction-lot-quiet py-8 text-center text-sm text-[var(--text-muted)]">
-              {hallFilter === "star"
+              {hallFilter.starredOnly &&
+              hallFilter.color === "all" &&
+              hallFilter.alliance === "all"
                 ? "还没有收藏。点拍品旁边的星，会排到最上面"
-                : hallFilter === "purple"
-                  ? "没有紫色拍品"
-                  : hallFilter === "pink"
-                    ? "没有粉色拍品"
-                    : "没有金色拍品"}
+                : "没有符合当前筛选的拍品"}
             </div>
           )}
 

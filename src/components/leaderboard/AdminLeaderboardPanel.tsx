@@ -123,6 +123,7 @@ export function AdminLeaderboardPanel({ adminName }: { adminName: string }) {
   const [entries, setEntries] = useState<LeaderboardEntry[]>([]);
   const [missing, setMissing] = useState<LeaderboardMissingMember[]>([]);
   const [spotCount, setSpotCount] = useState("3");
+  const [spotMaxPower, setSpotMaxPower] = useState("");
   const [spotCheck, setSpotCheck] = useState<LeaderboardSpotCheckState | null>(
     null,
   );
@@ -276,7 +277,11 @@ export function AdminLeaderboardPanel({ adminName }: { adminName: string }) {
       const res = await fetch("/api/leaderboard/spot-check", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "draw", count }),
+        body: JSON.stringify({
+          action: "draw",
+          count,
+          maxPower: spotMaxPower.trim() === "" ? null : Number(spotMaxPower),
+        }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -541,7 +546,7 @@ export function AdminLeaderboardPanel({ adminName }: { adminName: string }) {
         <section className="mt-4 rounded-2xl border border-[var(--border-soft)] bg-[rgba(18,22,34,0.95)] p-4">
           <h2 className="text-base font-semibold text-[#fff6df]">战力抽查</h2>
           <p className="mt-1 text-xs leading-relaxed text-[var(--text-muted)]">
-            填写每次抽几个人。点战力抽查后，排行榜上这些人的框会变亮，并显示随机战力抽查选中。查完后点抽查完毕，本轮不会再抽到他们。全部查完后，通过日期会清掉，再开始下一轮。
+            填写每次抽几个人。战力上限可以空着，空着就从全部上榜的人里抽；填了就只抽战力在这个数及以下的人。点战力抽查后，排行榜上这些人的框会变亮，并显示随机战力抽查选中。查完后点抽查完毕，本轮不会再抽到他们。这一范围里的人都查完后，通过日期会清掉，再开始下一轮。
           </p>
           <div className="mt-3 flex flex-wrap items-end gap-2">
             <label className="block space-y-1.5">
@@ -554,6 +559,18 @@ export function AdminLeaderboardPanel({ adminName }: { adminName: string }) {
                 inputMode="numeric"
                 value={spotCount}
                 onChange={(e) => setSpotCount(e.target.value)}
+              />
+            </label>
+            <label className="block space-y-1.5">
+              <span className="text-xs text-[var(--text-muted)]">只抽查战力及以下</span>
+              <input
+                className="field !w-36"
+                type="number"
+                min={1}
+                inputMode="numeric"
+                placeholder="不填则全部"
+                value={spotMaxPower}
+                onChange={(e) => setSpotMaxPower(e.target.value)}
               />
             </label>
             <button
